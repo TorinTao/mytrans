@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>语境翻译 · 设置</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #fff9fc;
+      --panel: #ffffff;
+      --line: #f5d9e7;
+      --line-strong: #eec2d8;
+      --text: #2b2a33;
+      --muted: #8b7f8c;
+      --pink: #ec4899;
+      --pink-strong: #db2777;
+      --pink-soft: #fce7f3;
+      --ok: #10b981;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 30px 20px 120px;
+      background:
+        radial-gradient(120% 70% at 0% 0%, #ffeef6 0%, #fff9fc 55%),
+        var(--bg);
+      color: var(--text);
+      font: 13.5px/1.65 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    }
+    .wrap { max-width: 660px; margin: 0 auto; }
+
+    header { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
+    .logo {
+      width: 40px; height: 40px; flex: none;
+      border-radius: 11px;
+      overflow: hidden;
+      box-shadow: 0 6px 18px rgba(236, 72, 153, 0.28);
+    }
+    .logo img { width: 100%; height: 100%; display: block; }
+    .head-text { flex: 1; min-width: 0; }
+    .head-text h1 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: 0.3px; }
+    .head-text p { margin: 3px 0 0; font-size: 12px; color: var(--muted); }
+    .pill {
+      font-size: 10.5px; color: #be185d; font-weight: 600;
+      background: var(--pink-soft);
+      border: 1px solid var(--line-strong);
+      padding: 3px 9px; border-radius: 999px; white-space: nowrap;
+    }
+
+    section {
+      margin-bottom: 14px;
+      padding: 18px 20px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--panel);
+      box-shadow: 0 1px 3px rgba(236, 72, 153, 0.05);
+    }
+    section > h2 {
+      display: flex; align-items: center; gap: 8px;
+      margin: 0 0 16px;
+      font-size: 12px; font-weight: 700;
+      letter-spacing: 0.6px;
+      color: #be185d;
+    }
+    section > h2::before {
+      content: '';
+      width: 3px; height: 12px; border-radius: 2px;
+      background: linear-gradient(180deg, #f472b6, #ec4899);
+    }
+
+    .field { margin-bottom: 15px; }
+    .field:last-child { margin-bottom: 0; }
+    label { display: block; margin-bottom: 6px; color: #4a3d4a; font-size: 12.5px; font-weight: 550; }
+    label .opt { color: #a394a4; font-size: 11.5px; font-weight: 400; }
+
+    input[type="text"],
+    input[type="password"],
+    input[type="number"],
+    select,
+    textarea {
+      width: 100%;
+      padding: 0 11px;
+      border: 1px solid var(--line-strong);
+      border-radius: 9px;
+      background: #fff;
+      color: var(--text);
+      font-size: 13.5px;
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    input[type="text"],
+    input[type="password"],
+    input[type="number"],
+    select { height: 38px; }
+    textarea {
+      min-height: 92px;
+      padding: 9px 11px;
+      resize: vertical;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 12.5px;
+      line-height: 1.7;
+    }
+    input:focus, select:focus, textarea:focus {
+      border-color: var(--pink);
+      box-shadow: 0 0 0 3px rgba(236, 72, 153, 0.14);
+    }
+    select { cursor: pointer; }
+    input[type="number"] { appearance: textfield; }
+
+    .hint { margin: 6px 0 0; color: #a394a4; font-size: 11.5px; line-height: 1.55; }
+    .hint code {
+      background: #fff5fa; border: 1px solid var(--line);
+      padding: 1px 5px; border-radius: 5px; font-size: 11px;
+    }
+
+    .row { display: flex; gap: 12px; }
+    .row .field { flex: 1; min-width: 0; }
+
+    /* 开关 */
+    .check { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 14px; }
+    .check:last-child { margin-bottom: 0; }
+    .check input[type="checkbox"] {
+      appearance: none;
+      -webkit-appearance: none;
+      flex: none;
+      width: 34px; height: 20px;
+      margin: 1px 0 0;
+      border-radius: 999px;
+      background: #f1e3ec;
+      border: 1px solid var(--line-strong);
+      position: relative;
+      cursor: pointer;
+      transition: background 0.18s, border-color 0.18s;
+    }
+    .check input[type="checkbox"]::after {
+      content: '';
+      position: absolute;
+      left: 2px; top: 2px;
+      width: 14px; height: 14px;
+      border-radius: 50%;
+      background: #c9a9bc;
+      transition: transform 0.18s, background 0.18s;
+    }
+    .check input[type="checkbox"]:checked {
+      background: linear-gradient(135deg, #f472b6, #ec4899);
+      border-color: transparent;
+    }
+    .check input[type="checkbox"]:checked::after {
+      transform: translateX(14px);
+      background: #fff;
+    }
+    .check input[type="checkbox"]:focus-visible {
+      box-shadow: 0 0 0 3px rgba(236, 72, 153, 0.2);
+    }
+    .check label { margin: 0; font-size: 12.5px; color: #3b3643; line-height: 1.55; font-weight: 400; }
+
+    details { margin-top: 6px; }
+    summary {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 5px 11px;
+      border: 1px solid var(--line-strong);
+      border-radius: 999px;
+      background: #fff5fa;
+      color: #9d6b88;
+      font-size: 11.5px;
+      cursor: pointer;
+      list-style: none;
+      user-select: none;
+    }
+    summary::-webkit-details-marker { display: none; }
+    summary::after { content: '▾'; font-size: 10px; opacity: 0.7; }
+    details[open] summary::after { content: '▴'; }
+    summary:hover { color: #be185d; border-color: #e9a8c8; }
+    details > .details-body { margin-top: 14px; }
+
+    /* 底部操作栏 */
+    .toolbar {
+      position: sticky;
+      bottom: 0;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 18px;
+      padding: 14px 0 4px;
+      background: linear-gradient(to top, rgba(255, 249, 252, 0.98) 60%, rgba(255, 249, 252, 0));
+    }
+    button {
+      height: 38px;
+      padding: 0 18px;
+      border-radius: 9px;
+      border: 1px solid var(--line-strong);
+      background: #fff;
+      color: #3b3643;
+      font-size: 13px;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, transform 0.1s;
+      white-space: nowrap;
+    }
+    button:hover { background: #fff0f7; }
+    button:active { transform: translateY(1px); }
+    button.primary {
+      background: linear-gradient(135deg, #f472b6, #ec4899);
+      border-color: transparent;
+      color: #fff;
+      font-weight: 700;
+      box-shadow: 0 4px 14px rgba(236, 72, 153, 0.26);
+    }
+    button.primary:hover { filter: brightness(1.04); }
+
+    #msg { margin-left: auto; font-size: 12px; color: var(--muted); text-align: right; }
+    #msg.ok { color: var(--ok); }
+    #msg.err { color: var(--err); }
+    a { color: #db2777; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="logo"><img src="icons/128.png" alt="" /></div>
+      <div class="head-text">
+        <h1>语境翻译 · 设置</h1>
+        <p>默认快速翻译；把常看的专业站点加入「增强站点」，自动用语境分析 + 思考模式。</p>
+      </div>
+      <span class="pill">DeepSeek / OpenAI 兼容</span>
+    </header>
+
+    <form id="form">
+      <section>
+        <h2>接口</h2>
+        <div class="field">
+          <label for="baseUrl">API 接口地址</label>
+          <input id="baseUrl" type="text" placeholder="https://api.deepseek.com" spellcheck="false" />
+          <p class="hint">默认 DeepSeek。其它 OpenAI 兼容接口请带上路径，例如 <code>https://api.openai.com/v1</code>。</p>
+        </div>
+        <div class="field">
+          <label for="apiKey">API Key</label>
+          <input id="apiKey" type="password" placeholder="sk-..." spellcheck="false" autocomplete="off" />
+          <p class="hint">DeepSeek Key 申请：<a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noreferrer">platform.deepseek.com/api_keys</a>，充几块钱就能用很久。</p>
+        </div>
+        <div class="field">
+          <label for="model">模型</label>
+          <input id="model" type="text" list="model-list" placeholder="deepseek-flash" spellcheck="false" />
+          <datalist id="model-list">
+            <option value="deepseek-flash"></option>
+            <option value="deepseek-v4-pro"></option>
+            <option value="deepseek-chat"></option>
+          </datalist>
+        </div>
+      </section>
+
+      <section>
+        <h2>增强站点</h2>
+        <div class="field">
+          <label for="enhancedSites">站点列表 <span class="opt">（每行一个域名，支持子域名）</span></label>
+          <textarea id="enhancedSites" placeholder="arxiv.org&#10;nature.com&#10;openreview.net" spellcheck="false"></textarea>
+          <p class="hint">命中的页面会自动开启 <b>语境分析 + 思考模式</b>，翻译更准但更慢更贵；其它页面保持快速翻译。例如填 <code>arxiv.org</code> 会匹配 arxiv.org 和所有子域名。</p>
+        </div>
+        <div class="check field">
+          <input id="autoTranslateOnOpen" type="checkbox" />
+          <label for="autoTranslateOnOpen">论文站点点击图标即翻译 <span class="opt">（arXiv/DOI 等论文页或已加入的增强站点，点扩展图标直接开始翻译，不用再点按钮）</span></label>
+        </div>
+      </section>
+
+      <section>
+        <h2>翻译行为</h2>
+        <div class="field">
+          <label for="targetLang">目标语言</label>
+          <input id="targetLang" type="text" placeholder="中文（简体）" />
+        </div>
+        <div class="field">
+          <label for="range">翻译范围</label>
+          <select id="range">
+            <option value="viewport">只翻译当前可视区（推荐，省时省钱）</option>
+            <option value="page">翻译整页</option>
+          </select>
+          <p class="hint">可视区模式只翻当前屏幕内的段落；滚动的跟随选项开启后，往下滚动会自动翻译新出现的段落。</p>
+        </div>
+        <div class="check field">
+          <input id="follow" type="checkbox" />
+          <label for="follow">滚动时自动翻译新出现的段落 <span class="opt">（仅可视区模式生效）</span></label>
+        </div>
+        <div class="check field">
+          <input id="translateTables" type="checkbox" />
+          <label for="translateTables">翻译表格单元格 <span class="opt">（默认关闭，避免表格排版变乱；图表和公式始终跳过）</span></label>
+        </div>
+        <div class="field">
+          <label for="display">正文显示方式</label>
+          <select id="display">
+            <option value="replace">覆盖原文（默认，阅读更清爽）</option>
+            <option value="bilingual">双语对照（原文 + 译文）</option>
+          </select>
+          <p class="hint">切换后立即生效，不需要重新翻译；隐藏译文时会自动显示原文。</p>
+        </div>
+        <div class="field">
+          <label for="headingDisplay">标题显示方式</label>
+          <select id="headingDisplay">
+            <option value="follow">同正文</option>
+            <option value="replace">覆盖原文（只显示译文）</option>
+            <option value="bilingual">双语对照（原文 + 译文）</option>
+          </select>
+          <p class="hint">标题可以与正文分开设置；目录条目仍跟随正文的覆盖/对照规则。标题译文和原标题字号一致。</p>
+        </div>
+        <div class="check field">
+          <input id="translateToc" type="checkbox" />
+          <label for="translateToc">翻译目录 / 文章内导航 <span class="opt">（论文侧边目录、页内锚点导航；覆盖模式直接替换条目文字、链接仍可点）</span></label>
+        </div>
+        <div class="check field">
+          <input id="animation" type="checkbox" />
+          <label for="animation">翻译中的段落显示高亮动画 <span class="opt">（哪些段落正在翻译一目了然）</span></label>
+        </div>
+        <div class="check field">
+          <input id="selectionTranslate" type="checkbox" />
+          <label for="selectionTranslate">启用划词翻译 <span class="opt">（选中文字后点粉色「译」气泡，在附近弹出译文卡片）</span></label>
+        </div>
+        <div class="field">
+          <label>快捷键 <span class="opt">（可在 chrome://extensions/shortcuts 修改）</span></label>
+          <p class="hint">
+            <code>Alt+Shift+R</code> 启动翻译 · <code>Alt+Shift+F</code> 快速 · <code>Alt+Shift+P</code> 精确（语境 + 思考） · <code>Alt+Shift+T</code> 开关译文<br />Chrome 保留的 <code>Ctrl+R</code>（刷新）无法绑定给扩展。
+          </p>
+        </div>
+        <details>
+          <summary>高级参数</summary>
+          <div class="details-body">
+            <div class="row">
+              <div class="field">
+                <label for="batchSize">每批段落数</label>
+                <input id="batchSize" type="number" min="1" max="30" step="1" />
+              </div>
+              <div class="field">
+                <label for="concurrency">并发数</label>
+                <input id="concurrency" type="number" min="1" max="4" step="1" />
+              </div>
+              <div class="field">
+                <label for="maxBlocks">每页最大段落</label>
+                <input id="maxBlocks" type="number" min="20" max="2000" step="10" />
+              </div>
+            </div>
+            <div class="check field" style="margin-top: 4px">
+              <input id="jsonMode" type="checkbox" />
+              <label for="jsonMode">JSON 模式（response_format）<span class="opt">接口不支持时会自动降级</span></label>
+            </div>
+          </div>
+        </details>
+      </section>
+
+      <section>
+        <h2>普通页面（未加入增强站点）</h2>
+        <div class="check field">
+          <input id="contextEnabled" type="checkbox" />
+          <label for="contextEnabled">启用 AI 智能上下文 <span class="opt">（默认关闭：普通页面快速翻译；勾选后翻译前分析文章主题、文风、术语）</span></label>
+        </div>
+        <div class="field">
+          <label for="thinkingMode">思考模式</label>
+          <select id="thinkingMode">
+            <option value="off">始终关闭（默认，快速）</option>
+            <option value="auto">自动（学术论文 / 公式页面开启）</option>
+            <option value="on">始终开启（更准，更慢更贵）</option>
+          </select>
+          <p class="hint">增强站点会强制开启思考模式，这里的设置只影响普通页面。</p>
+        </div>
+      </section>
+
+      <div class="toolbar">
+        <button type="submit" class="primary">保存</button>
+        <button type="button" id="btn-test">测试连接</button>
+        <button type="button" id="btn-reset">恢复默认</button>
+        <span id="msg"></span>
+      </div>
+    </form>
+  </div>
+
+  <script src="shared.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>增强站点测试</title>
+  <link rel="stylesheet" href="../content.css" />
+</head>
+<body>
+  <h1>Enhanced Site Translation Test</h1>
+  <p>This paragraph is long enough to be translated by the extension, and it should exercise the normal paragraph pipeline.</p>
+  <p>A second paragraph makes sure batching still works when only a few blocks are present on this small test page.</p>
+  <div style="height: 5200px;"></div>
+
+  <div id="report">pending</div>
+
+  <script>
+    window.__CTX_TEST__ = new URLSearchParams(location.search).get('noauto') !== '1';
+    window.__ENH_STATS__ = { chat: 0, context: 0, batch: 0, thinkingOn: 0, translations: 0 };
+    var enhanced = new URLSearchParams(location.search).get('enhanced') === '1';
+    var settings = {
+      apiKey: 'enh-test-key',
+      baseUrl: 'https://api.deepseek.com',
+      model: 'deepseek-flash',
+      targetLang: '中文（简体）',
+      contextEnabled: false,
+      thinkingMode: 'off',
+      enhancedSites: enhanced ? ['127.0.0.1'] : [],
+      settingsVersion: 2,
+      batchSize: 8,
+      concurrency: 2,
+      maxBlocks: 50,
+      maxCharsPerBatch: 3000,
+      jsonMode: true,
+      range: 'page',
+      follow: false,
+      translateTables: false,
+      translateToc: true,
+      display: 'replace',
+      headingDisplay: 'follow',
+      animation: true
+    };
+
+    window.chrome = {
+      runtime: {
+        lastError: null,
+        onMessage: { addListener: function () {} },
+        sendMessage: function (msg, cb) {
+          if (!msg || msg.type !== 'chat') return;
+          window.__ENH_STATS__.chat += 1;
+          if (msg.thinking === 'on') window.__ENH_STATS__.thinkingOn += 1;
+          var user = msg.messages[msg.messages.length - 1].content;
+          var content;
+          if (user.indexOf('"blocks"') >= 0) {
+            window.__ENH_STATS__.batch += 1;
+            var payload = JSON.parse(user);
+            var translations = {};
+            for (var i = 0; i < payload.blocks.length; i++) {
+              var b = payload.blocks[i];
+              translations[String(b.id)] = '【译】' + b.text;
+              window.__ENH_STATS__.translations += 1;
+            }
+            content = JSON.stringify({ translations: translations });
+          } else {
+            window.__ENH_STATS__.context += 1;
+            content = JSON.stringify({ topic: '测试', style: '说明文', domain: '测试', terms: [], notes: '' });
+          }
+          setTimeout(function () { cb({ ok: true, content: content }); }, 3);
+        }
+      },
+      storage: { local: { get: function (keys, cb) { setTimeout(function () { cb(settings); }, 0); } } }
+    };
+  </script>
+
+  <script src="../content.js"></script>
+
+  <script>
+    (function wait() {
+      var api = window.__ctxTranslate;
+      if (!api) return setTimeout(wait, 50);
+      var check = function () {
+        var s = api.getStatus();
+        if (s.running || s.translated === 0) return setTimeout(check, 100);
+        document.getElementById('report').textContent = JSON.stringify({
+          status: s,
+          stats: window.__ENH_STATS__,
+          nodes: document.querySelectorAll('.ctx-trans').length
+        });
+      };
+      setTimeout(check, 100);
+    })();
+  </script>
+</body>
+</html>

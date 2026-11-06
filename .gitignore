@@ -1,0 +1,26 @@
+# 本地 API Key（测试用，绝对不要提交）
+.test-key.txt
+*.pem
+*.crx
+.env
+.env.*
+
+# 测试生成的临时文件
+test/out-*.html
+test/err-*.log
+test/paper-test.html
+test/paper-real-test.html
+test/paper-new-source.html
+test/*.png
+test/*.json
+
+# 系统 / 编辑器
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# 依赖与 Python 缓存
+node_modules/
+__pycache__/
+*.pyc

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>语境翻译 · 真实 API 测试文章</title>
+  <link rel="stylesheet" href="../content.css" />
+  <style>
+    body { font: 16px/1.7 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; max-width: 760px; margin: 20px auto; }
+    header, footer { color: #888; }
+    table { border-collapse: collapse; }
+    td, th { border: 1px solid #ccc; padding: 6px 10px; }
+    #report, #debug { font-size: 12px; color: #666; display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <nav>首页 产品 关于我们 联系我们 登录注册</nav>
+  </header>
+
+  <main>
+    <h1>Why Context Matters in Machine Translation</h1>
+
+    <p>Modern neural machine translation has improved dramatically over the past decade. However, translating a document sentence by sentence still loses information that only the broader context can provide.</p>
+    <p>Consider a paragraph that introduces a new term, such as "retrieval-augmented generation". A translator that sees only one sentence may render it differently each time, which confuses readers.</p>
+
+    <h2>Three practical techniques</h2>
+    <ul>
+      <li>Analyze the article topic and writing style before translating anything.</li>
+      <li>Extract a glossary of key terms and reuse it consistently across paragraphs.</li>
+      <li>Review translations against the original tone, not only for accuracy.</li>
+    </ul>
+
+    <blockquote>Context is not a luxury; it is the difference between a literal and a usable translation.</blockquote>
+
+    <table>
+      <tr><th>Technique</th><th>Benefit</th></tr>
+      <tr><td>Glossary locking</td><td>Consistent terminology across the document and the page.</td></tr>
+    </table>
+
+    <p>Let us look at an example implementation in code:</p>
+    <pre><code>translate(block, context)</code></pre>
+
+    <p>Some paragraphs are repeated to test de-duplication. Some paragraphs are repeated to test de-duplication.</p>
+    <p>42</p>
+    <p>This concluding paragraph is intentionally long enough to be considered meaningful by the extractor, and it mentions the final takeaway: build context first, then translate.</p>
+  </main>
+
+  <footer>© 2024 Example Site · Privacy Policy</footer>
+
+  <div id="report">pending</div>
+  <div id="debug">pending</div>
+
+  <script>
+    window.__CTX_TEST__ = true;
+    window.__REAL_STATS__ = { calls: 0, errors: 0 };
+
+    // 用本地代理转发真实 DeepSeek 请求（浏览器直连会有 CORS 限制）
+    window.chrome = {
+      runtime: {
+        lastError: null,
+        onMessage: { addListener: function () {} },
+        sendMessage: function (msg, cb) {
+          if (!msg || msg.type !== 'chat') return;
+          window.__REAL_STATS__.calls += 1;
+          fetch('/api/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(msg)
+          })
+            .then(function (r) { return r.json(); })
+            .then(function (data) { cb({ ok: data.ok, content: data.content, error: data.error }); })
+            .catch(function (err) {
+              window.__REAL_STATS__.errors += 1;
+              cb({ ok: false, error: String(err && err.message ? err.message : err) });
+            });
+        }
+      },
+      storage: {
+        local: {
+          get: function (keys, cb) {
+            setTimeout(function () {
+              cb({
+                apiKey: 'real-test-key',
+                baseUrl: 'https://api.deepseek.com',
+                model: 'deepseek-flash',
+                targetLang: '中文（简体）',
+                contextEnabled: true,
+                thinkingMode: 'off',
+                enhancedSites: [],
+                settingsVersion: 2,
+              thinkingMode: 'off',
+              enhancedSites: [],
+              settingsVersion: 2,
+                disableThinking: true,
+                batchSize: 10,
+                concurrency: 1,
+                maxBlocks: 50,
+                maxCharsPerBatch: 3000,
+                jsonMode: true,
+                range: 'page',
+                follow: false,
+                translateTables: true
+              });
+            }, 0);
+          }
+        }
+      }
+    };
+  </script>
+
+  <script src="../content.js"></script>
+
+  <script>
+    (function wait() {
+      const api = window.__ctxTranslate;
+      if (!api) return setTimeout(wait, 50);
+      const check = function () {
+        const s = api.getStatus();
+        if (s.running || s.translated === 0) return setTimeout(check, 200);
+        document.getElementById('report').textContent =
+          'translated=' + s.translated + '; failed=' + s.failed + '; calls=' + window.__REAL_STATS__.calls + '; errors=' + window.__REAL_STATS__.errors;
+        document.getElementById('debug').textContent = JSON.stringify(api.getContext());
+      };
+      setTimeout(check, 200);
+    })();
+  </script>
+</body>
+</html>

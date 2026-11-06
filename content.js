@@ -1,0 +1,1292 @@
+/* 语境翻译 — 内容脚本
+ * 流程：抽取正文块 →（可选）只翻译当前可视区 → 让模型先分析全文语境 → 逐批翻译 → 双语对照渲染
+ * 公式：把行内 MathML/公式替换成占位符发给模型，渲染时把原始公式节点克隆回译文，避免公式被翻译成乱码
+ */
+(() => {
+  'use strict';
+  if (window.__ctxTranslateInjected) return;
+  window.__ctxTranslateInjected = true;
+  try {
+    document.documentElement.setAttribute('data-ctx-ready', '1');
+  } catch (e) {
+    /* 某些文档结构下忽略 */
+  }
+
+  const FALLBACK_SETTINGS = {
+    apiKey: '',
+    baseUrl: 'https://api.deepseek.com',
+    model: 'deepseek-flash',
+    targetLang: '中文（简体）',
+    contextEnabled: false,
+    thinkingMode: 'off', // auto | on | off
+    enhancedSites: [],
+    settingsVersion: 2,
+    batchSize: 12,
+    concurrency: 2,
+    maxBlocks: 300,
+    maxCharsPerBatch: 3500,
+    jsonMode: true,
+    range: 'viewport', // viewport | page
+    follow: true, // 可视区模式下，滚动时自动翻译新出现的段落
+    translateTables: false, // 是否翻译表格单元格
+    translateToc: true, // 是否翻译目录/文章内导航
+    display: 'replace', // 正文：replace 覆盖原文（默认） | bilingual 双语对照
+    headingDisplay: 'follow', // 标题：follow 同正文 | replace 覆盖原文 | bilingual 双语对照
+    animation: true, // 翻译中的段落高亮动画
+    selectionTranslate: true // 划词翻译
+  };
+
+  const MATH_SELECTOR = [
+    'math',
+    'mjx-container',
+    '.katex',
+    '.katex-display',
+    '.MathJax',
+    '.MathJax_Display',
+    '.mjx-chtml',
+    '.mjx-math',
+    '.ltx_Math'
+  ].join(',');
+
+  // 硬跳过：这些元素里的内容永远不翻
+  const HARD_SKIP = [
+    'script', 'style', 'noscript', 'textarea', 'input', 'select', 'option',
+    'code', 'pre', 'svg', 'canvas', 'video', 'audio', 'template', 'iframe', 'object',
+    '[aria-hidden="true"]', '[contenteditable="true"]',
+    '.ctx-ui', '.ctx-trans', '.ctx-sel-btn', '.ctx-sel-card',
+    'math', 'mjx-container', '.katex', '.katex-display', '.MathJax', '.MathJax_Display', '.mjx-chtml',
+    '.ltx_equation', '.ltx_eqn_table', '.ltx_eqn_cell'
+  ].join(',');
+
+  // 页面框架跳过（导航/页眉/页脚/侧栏），但目录类元素例外
+  const STRUCTURAL_SKIP = [
+    'nav', 'header', 'footer', 'aside',
+    '[role="navigation"]', '[role="banner"]', '[role="contentinfo"]'
+  ].join(',');
+
+  // 目录/文章内导航
+  const TOC_SELECTOR = [
+    '.ltx_TOC', '.ltx_page_navbar',
+    '[role="doc-toc"]',
+    '[class*="toc" i]', '[id*="toc" i]',
+    '[class*="table-of-contents" i]',
+    '[class*="catalog" i]', '[class*="outline" i]'
+  ].join(',');
+
+  const BLOCK_SELECTOR =
+    'p, li, h1, h2, h3, h4, h5, h6, blockquote, td, th, dd, dt, figcaption, summary';
+  const RENDER_TAGS = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'FIGCAPTION', 'SUMMARY']);
+
+  const state = {
+    settings: { ...FALLBACK_SETTINGS },
+    running: false,
+    following: false,
+    abort: false,
+    context: null,
+    thinking: 'off',
+    enhanced: false,
+    contextOn: false,
+    blocks: [],
+    pending: [],
+    total: 0,
+    done: 0,
+    failed: 0,
+    scrollHandler: null,
+    clickHandler: null,
+    scrollTimer: null
+  };
+
+  let hudEl = null;
+  let hudTimer = null;
+
+  /* ---------------- 工具函数 ---------------- */
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  function normalizeText(node) {
+    const raw = node && node.textContent != null ? node.textContent : '';
+    return String(raw || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function meaningful(text) {
+    if (!text || text.length < 4) return false;
+    const stripped = text.replace(/[\s\d\p{P}\p{S}]/gu, '');
+    if (stripped.length < 2) return false;
+    return stripped.length / text.length > 0.25;
+  }
+
+  function parseJSON(raw) {
+    if (!raw) throw new Error('模型返回空内容');
+    let text = String(raw).trim();
+    text = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+    try {
+      return JSON.parse(text);
+    } catch (e) {
+      /* 继续尝试提取花括号 */
+    }
+    const start = text.indexOf('{');
+    const end = text.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      const body = text.slice(start, end + 1).replace(/,\s*([}\]])/g, '$1');
+      try {
+        return JSON.parse(body);
+      } catch (e) {
+        /* 忽略 */
+      }
+    }
+    throw new Error('模型返回的不是合法 JSON');
+  }
+
+  function readSettings() {
+    return new Promise((resolve) => {
+      const fallback = { ...FALLBACK_SETTINGS };
+      if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local) {
+        state.settings = fallback;
+        resolve(state.settings);
+        return;
+      }
+      try {
+        chrome.storage.local.get(null, (stored) => {
+          const merged = { ...fallback, ...(stored || {}) };
+          // 老配置迁移：v2 起默认快速翻译（不语境、不思考），增强站点仍强制增强
+          if (!stored || stored.settingsVersion !== 2) {
+            merged.contextEnabled = false;
+            merged.thinkingMode = 'off';
+            merged.settingsVersion = 2;
+            try {
+              chrome.storage.local.set(merged);
+            } catch (e) {
+              /* 忽略存储失败 */
+            }
+          }
+          state.settings = merged;
+          resolve(state.settings);
+        });
+      } catch (e) {
+        state.settings = fallback;
+        resolve(state.settings);
+      }
+    });
+  }
+
+  // 命中增强站点的页面：强制「语境分析 + 思考模式」
+  function matchEnhancedSite() {
+    const list = Array.isArray(state.settings.enhancedSites) ? state.settings.enhancedSites : [];
+    if (!list.length) return false;
+    const host = String(location.hostname || '').toLowerCase();
+    if (!host) return false;
+    return list.some((raw) => {
+      const pattern = String(raw || '')
+        .trim()
+        .toLowerCase()
+        .replace(/^https?:\/\//, '')
+        .replace(/\/.*$/, '')
+        .replace(/^www\./, '');
+      if (!pattern) return false;
+      return host === pattern || host.endsWith('.' + pattern);
+    });
+  }
+
+  // 论文/技术内容需要精度时开启思考模式；普通网页保持关闭以节省时间和费用
+  function resolveThinkingMode() {
+    const mode = state.settings.thinkingMode;
+    if (mode === 'on' || mode === 'off') return mode;
+    if (mode !== 'auto') return 'off';
+
+    const url = String(location.href || '').toLowerCase();
+    if (/(arxiv\.org|doi\.org|pubmed|ncbi\.nlm\.nih\.gov|ieee|acm\.org|springer|nature\.com|sciencedirect|semanticscholar|openreview|jmlr|neurips|aclanthology|proceedings)/.test(url)) {
+      return 'on';
+    }
+    if (document.querySelectorAll('math').length >= 5) return 'on';
+    if (document.querySelector('meta[name="citation_title"], meta[name="dc.title"], meta[name="DC.Title"], meta[name="citation_doi"]')) {
+      return 'on';
+    }
+    if (document.querySelector('.ltx_page_main, .ltx_TOC')) return 'on'; // LaTeXML 论文页面
+    return 'off';
+  }
+
+  function sendChat(messages, opts = {}) {
+    return new Promise((resolve, reject) => {
+      if (typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.sendMessage) {
+        reject(new Error('当前不在扩展环境中'));
+        return;
+      }
+      try {
+        chrome.runtime.sendMessage({ type: 'chat', messages, ...opts }, (resp) => {
+          const err = chrome.runtime.lastError;
+          if (err) {
+            reject(new Error(err.message || String(err)));
+            return;
+          }
+          if (!resp) {
+            reject(new Error('后台服务没有响应'));
+            return;
+          }
+          if (!resp.ok) {
+            reject(new Error(resp.error || '请求失败'));
+            return;
+          }
+          resolve(resp.content);
+        });
+      } catch (e) {
+        reject(e);
+      }
+    });
+  }
+
+  /* ---------------- 悬浮状态提示 ---------------- */
+  function ensureHud() {
+    if (hudEl && hudEl.isConnected) return hudEl;
+    hudEl = document.createElement('div');
+    hudEl.id = 'ctx-hud';
+    hudEl.className = 'ctx-ui';
+    hudEl.setAttribute('data-ctx-ui', '1');
+    (document.body || document.documentElement).appendChild(hudEl);
+    return hudEl;
+  }
+
+  function showHud(text, opts = {}) {
+    const el = ensureHud();
+    el.textContent = text;
+    el.classList.toggle('ctx-hud-error', !!opts.error);
+    el.classList.add('ctx-hud-show');
+    clearTimeout(hudTimer);
+    if (opts.autoHide) {
+      hudTimer = setTimeout(() => {
+        if (hudEl) hudEl.classList.remove('ctx-hud-show');
+      }, opts.autoHide);
+    }
+  }
+
+  function hideHud() {
+    if (hudEl) hudEl.classList.remove('ctx-hud-show');
+  }
+
+  /* ---------------- 正文抽取 ---------------- */
+  function visibleBlock(el, margin = 250) {
+    const rect = el.getBoundingClientRect();
+    if (!rect || (rect.width === 0 && rect.height === 0)) return false;
+    return rect.bottom >= -margin && rect.top <= window.innerHeight + margin;
+  }
+
+  function buildBlock(el) {
+    const maths = Array.from(el.querySelectorAll(MATH_SELECTOR));
+    const clone = el.cloneNode(true);
+    let tokens = 0;
+    if (maths.length) {
+      const clonedMath = Array.from(clone.querySelectorAll(MATH_SELECTOR));
+      const count = Math.min(clonedMath.length, maths.length);
+      for (let i = 0; i < count; i += 1) {
+        clonedMath[i].replaceWith(clone.ownerDocument.createTextNode('⟦MATH' + (i + 1) + '⟧'));
+        tokens += 1;
+      }
+    }
+    const text = normalizeText(clone);
+    return { el, text, maths: maths.slice(0, tokens) };
+  }
+
+  function isToc(el) {
+    if (!state.settings.translateToc) return false;
+    if (el.closest(TOC_SELECTOR)) return true;
+    // 通用启发式：导航区里的链接大多是页内锚点 => 当作目录
+    const nav = el.closest('nav, aside, [role="navigation"]');
+    if (nav) {
+      const links = nav.querySelectorAll('a[href]');
+      if (links.length >= 3) {
+        let hashLinks = 0;
+        for (const a of links) {
+          if ((a.getAttribute('href') || '').trim().startsWith('#')) hashLinks += 1;
+        }
+        if (hashLinks / links.length >= 0.3) return true;
+      }
+    }
+    return false;
+  }
+
+  function shouldSkip(el) {
+    if (el.closest(HARD_SKIP)) return true;
+    if (!isToc(el) && el.closest(STRUCTURAL_SKIP)) return true;
+    // 图表：只翻译图注（figcaption），跳过图表内容本体
+    const figure = el.closest('figure, .ltx_figure, figure.ltx_table');
+    if (figure && !el.matches('figcaption')) return true;
+    // 整块公式
+    if (el.querySelector('math[display="block"]')) return true;
+    // 表格单元格：默认跳过；论文表格也跳过
+    if (el.tagName === 'TD' || el.tagName === 'TH') {
+      if (!state.settings.translateTables) return true;
+      if (el.closest('table.ltx_tabular, .ltx_tabular')) return true;
+      if (el.querySelector(MATH_SELECTOR)) return true;
+    }
+    return false;
+  }
+
+  function hasLayout(el) {
+    if (!el.getClientRects().length) return false;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+    return true;
+  }
+
+  function extractBlocks() {
+    const blocks = [];
+    const seenTexts = new Set();
+    const maxBlocks = Math.max(1, Number(state.settings.maxBlocks) || 300);
+    const nodes = document.querySelectorAll(BLOCK_SELECTOR);
+
+    for (const el of nodes) {
+      if (blocks.length >= maxBlocks) break;
+      if (el.hasAttribute('data-ctx-done')) continue;
+      if (shouldSkip(el)) continue;
+      const toc = isToc(el);
+      // 目录条目常带嵌套子列表：只取它自己那一行链接的文字
+      let block = null;
+      if (toc) {
+        const anchor = el.querySelector(':scope > a');
+        const source = anchor || el;
+        const built = buildBlock(source);
+        block = { text: built.text, maths: built.maths };
+      } else {
+        // 只处理最细粒度：内部还有候选块的交给内部
+        if (el.querySelector(BLOCK_SELECTOR)) continue;
+        block = buildBlock(el);
+      }
+      // 目录即使当前是折叠/隐藏的也先收进来，展开后可以直接翻
+      if (!toc && !hasLayout(el)) continue;
+      if (!block.text || block.text.length > 12000) continue;
+      const plain = block.text.replace(/⟦MATH\d+⟧/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!meaningful(plain)) continue;
+      // 按「标签 + 文本」去重：目录条目和正文标题常是同一句话，不能互相顶掉
+      const key = el.tagName + '|' + (toc ? 'toc|' : '') + block.text;
+      if (seenTexts.has(key)) continue;
+
+      seenTexts.add(key);
+      blocks.push({ id: blocks.length + 1, el, text: block.text, maths: block.maths, toc });
+    }
+    return blocks;
+  }
+
+  /* ---------------- 上下文分析 ---------------- */
+  function sanitizeContext(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const ctx = {};
+    for (const key of ['topic', 'style', 'domain', 'notes']) {
+      if (typeof raw[key] === 'string' && raw[key].trim()) {
+        ctx[key] = raw[key].trim().slice(0, 300);
+      }
+    }
+    if (Array.isArray(raw.terms)) {
+      ctx.terms = raw.terms
+        .filter((t) => t && typeof t.src === 'string' && t.src.trim())
+        .slice(0, 30)
+        .map((t) => ({
+          src: t.src.trim().slice(0, 100),
+          dst: typeof t.dst === 'string' ? t.dst.trim().slice(0, 100) : ''
+        }));
+    }
+    return Object.keys(ctx).length ? ctx : null;
+  }
+
+  async function analyzeContext(blocks) {
+    const title = (document.title || '').trim();
+    let body = blocks
+      .slice(0, 60)
+      .map((b) => b.text)
+      .join('\n');
+    if (body.length > 3000) body = body.slice(0, 3000);
+
+    const prompt = `你是一名资深翻译。请先通读下面的文章开头，为后续分段翻译建立上下文参考。
+
+分析并输出：
+1. topic：一句话概括文章主题
+2. style：文体，如新闻报道 / 技术文档 / 学术论文 / 小说 / 博客 / 口语
+3. domain：所属领域
+4. terms：文中关键专有名词、品牌、缩写、术语（5~15 个），给出建议译名
+5. notes：翻译时容易出错的点（双关、缩写歧义、文化背景、语气）
+
+文章标题：${title || '（无）'}
+文章内容（截取）：
+"""${body}"""
+
+只输出 JSON 对象，不要任何解释，格式：
+{"topic":"","style":"","domain":"","terms":[{"src":"","dst":""}],"notes":""}`;
+
+    const content = await sendChat(
+      [
+        { role: 'system', content: '你只输出合法 JSON，不输出其他内容。' },
+        { role: 'user', content: prompt }
+      ],
+      { temperature: 0.2, maxTokens: state.thinking === 'on' ? 1600 : 800, thinking: state.thinking }
+    );
+    return sanitizeContext(parseJSON(content));
+  }
+
+  /* ---------------- 翻译请求 ---------------- */
+  function buildSystemPrompt(context) {
+    const lang = state.settings.targetLang || '中文（简体）';
+    const lines = [
+      `你是专业翻译引擎。把用户消息 JSON 中 blocks 数组里每个 text 翻译成${lang}。`,
+      '要求：',
+      '1. 结合全文语境，术语、人名、品牌、缩写前后统一；',
+      '2. 贴合原文文体与语气，避免逐字直译和翻译腔；',
+      '3. 文本中形如 ⟦MATH1⟧ 的占位符代表数学公式，必须原样保留在对应位置，不要翻译、改写或删除；',
+      '4. 代码、URL、公式、占位符原样保留，不增删信息；',
+      '5. 译文只对应原文，不解释、不加引号或前缀。',
+      '只输出一个 JSON 对象：{"translations":{"<block id>":"<译文>"}}。',
+      '键必须与输入 blocks 的 id 一一对应，不要输出任何其他内容。'
+    ];
+    if (context && Object.keys(context).length) {
+      lines.push('全文语境参考（用于统一术语与语气）：' + JSON.stringify(context));
+    }
+    return lines.join('\n');
+  }
+
+  function makeBatches(blocks) {
+    const maxBlocks = Math.max(1, Number(state.settings.batchSize) || 12);
+    const maxChars = Math.max(500, Number(state.settings.maxCharsPerBatch) || 3500);
+    const batches = [];
+    let current = [];
+    let chars = 0;
+    for (const block of blocks) {
+      if (current.length && (current.length >= maxBlocks || chars + block.text.length > maxChars)) {
+        batches.push(current);
+        current = [];
+        chars = 0;
+      }
+      current.push(block);
+      chars += block.text.length;
+    }
+    if (current.length) batches.push(current);
+    return batches;
+  }
+
+  async function translateBatch(batch, context) {
+    const payload = {
+      target_language: state.settings.targetLang || '中文（简体）',
+      blocks: batch.map((b) => ({ id: b.id, text: b.text }))
+    };
+    const messages = [
+      { role: 'system', content: buildSystemPrompt(context) },
+      { role: 'user', content: JSON.stringify(payload) }
+    ];
+
+    let content;
+    try {
+      content = await sendChat(messages, { temperature: 0.3, maxTokens: state.thinking === 'on' ? 8192 : 4096, thinking: state.thinking });
+    } catch (err) {
+      await sleep(900);
+      content = await sendChat(messages, { temperature: 0.3, maxTokens: state.thinking === 'on' ? 8192 : 4096, thinking: state.thinking });
+    }
+
+    let data;
+    try {
+      data = parseJSON(content);
+    } catch (err) {
+      await sleep(500);
+      data = parseJSON(await sendChat(messages, { temperature: 0.2, maxTokens: state.thinking === 'on' ? 8192 : 4096, thinking: state.thinking }));
+    }
+
+    let map = null;
+    if (Array.isArray(data.translations)) {
+      map = {};
+      for (const item of data.translations) {
+        if (item && item.id != null) {
+          map[String(item.id)] = item.text != null ? item.text : item.translation;
+        }
+      }
+    } else if (data.translations && typeof data.translations === 'object') {
+      map = data.translations;
+    } else if (typeof data === 'object' && data !== null) {
+      map = data;
+    }
+    if (!map) throw new Error('模型返回格式无法识别');
+    return map;
+  }
+
+  /* ---------------- 渲染 ---------------- */
+  const MATH_TOKEN_RE = /⟦MATH(\d+)⟧/g;
+
+  function setTranslationContent(host, translated, maths) {
+    host.textContent = '';
+    const list = maths || [];
+    if (!list.length) {
+      host.textContent = translated;
+      return;
+    }
+    const used = new Set();
+    let last = 0;
+    let match;
+    MATH_TOKEN_RE.lastIndex = 0;
+    while ((match = MATH_TOKEN_RE.exec(translated)) !== null) {
+      if (match.index > last) {
+        host.appendChild(document.createTextNode(translated.slice(last, match.index)));
+      }
+      const index = Number(match[1]) - 1;
+      const mathNode = list[index];
+      if (mathNode) {
+        host.appendChild(mathNode.cloneNode(true));
+        used.add(index);
+      }
+      last = MATH_TOKEN_RE.lastIndex;
+    }
+    if (last < translated.length) {
+      host.appendChild(document.createTextNode(translated.slice(last)));
+    }
+    // 模型漏掉占位符时，把公式补在末尾，至少不丢信息
+    list.forEach((mathNode, index) => {
+      if (used.has(index)) return;
+      host.appendChild(document.createTextNode(' '));
+      host.appendChild(mathNode.cloneNode(true));
+    });
+  }
+
+  function copySafeClasses(el) {
+    return Array.from(el.classList)
+      .filter((name) => !name.startsWith('ctx-'))
+      .join(' ');
+  }
+
+  function createTranslationHost(el) {
+    const tag = el.tagName;
+    if (tag === 'LI') {
+      const host = document.createElement('li');
+      host.className = ((copySafeClasses(el) || '') + ' ctx-trans ctx-trans-li').trim();
+      el.after(host);
+      return host;
+    }
+    if (tag === 'TD' || tag === 'TH') {
+      const host = document.createElement('div');
+      host.className = 'ctx-trans ctx-trans-cell';
+      el.appendChild(host);
+      return host;
+    }
+    if (/^H[1-6]$/.test(tag)) {
+      // 用同样的标题标签，覆盖原文时能继承标题样式；双语模式下用 CSS 缩小
+      const host = document.createElement(tag.toLowerCase());
+      host.className = ((copySafeClasses(el) || '') + ' ctx-trans ctx-trans-heading').trim();
+      el.after(host);
+      return host;
+    }
+    if (tag === 'FIGCAPTION') {
+      const host = document.createElement('figcaption');
+      host.className = ((copySafeClasses(el) || '') + ' ctx-trans').trim();
+      el.after(host);
+      return host;
+    }
+    const host = document.createElement(RENDER_TAGS.has(tag) ? tag.toLowerCase() : 'p');
+    host.className = ((copySafeClasses(el) || '') + ' ctx-trans').trim();
+    el.after(host);
+    return host;
+  }
+
+  function renderTranslation(block, translation) {
+    const el = block.el;
+    if (!el || el.dataset.ctxDone === '1') return false;
+    const text = String(translation).trim();
+    el.classList.remove('ctx-pending');
+
+    // 目录条目：把原链接文字包进 .ctx-orig，再把译文放进链接内，
+    // 覆盖模式只显示译文、链接仍可点；双语模式显示原文 + 下一行译文
+    if (block.toc) {
+      const anchor = el.querySelector(':scope > a');
+      if (anchor) {
+        const orig = document.createElement('span');
+        orig.className = 'ctx-orig';
+        while (anchor.firstChild) orig.appendChild(anchor.firstChild);
+        anchor.appendChild(orig);
+
+        const host = document.createElement('span');
+        host.className = 'ctx-trans ctx-trans-toc';
+        setTranslationContent(host, text, block.maths);
+        host.setAttribute('data-ctx-translation', '1');
+        anchor.appendChild(host);
+      } else {
+        const host = document.createElement('div');
+        host.className = 'ctx-trans ctx-trans-toc';
+        setTranslationContent(host, text, block.maths);
+        host.setAttribute('data-ctx-translation', '1');
+        el.appendChild(host);
+      }
+      el.dataset.ctxDone = '1';
+      return true;
+    }
+
+    const host = createTranslationHost(el);
+    setTranslationContent(host, text, block.maths);
+    host.setAttribute('data-ctx-translation', '1');
+    // 表格单元格里的译文在单元格内部，不能把整个单元格隐藏掉
+    if (el.tagName !== 'TD' && el.tagName !== 'TH') {
+      el.classList.add('ctx-orig');
+      if (/^H[1-6]$/.test(el.tagName)) el.classList.add('ctx-orig-heading');
+    }
+    el.dataset.ctxDone = '1';
+    return true;
+  }
+
+  function applyDisplayClass() {
+    const hidden = document.documentElement.classList.contains('ctx-trans-hidden');
+    const bodyReplace = state.settings.display === 'replace';
+    const headingMode = state.settings.headingDisplay || 'follow';
+    const headingReplace = headingMode === 'follow' ? bodyReplace : headingMode === 'replace';
+    document.documentElement.classList.toggle('ctx-replace', bodyReplace && !hidden);
+    document.documentElement.classList.toggle('ctx-heading-replace', headingReplace && !hidden);
+  }
+
+  function clearPending() {
+    document.querySelectorAll('.ctx-pending').forEach((el) => el.classList.remove('ctx-pending'));
+  }
+
+  // 旧版本（没有覆盖模式）留下的译文：原文没有 .ctx-orig 标记。
+  // 检测到就清掉重翻，避免新旧两种样式混在一页里。
+  function hasLegacyTranslations() {
+    const nodes = document.querySelectorAll('.ctx-trans');
+    if (!nodes.length) return false;
+    for (const node of nodes) {
+      if (node.classList.contains('ctx-trans-toc')) {
+        const anchor = node.closest('a');
+        if (!anchor || !anchor.querySelector('.ctx-orig')) return true;
+        continue;
+      }
+      if (node.classList.contains('ctx-trans-cell')) continue; // 单元格是追加式，不判断
+      const prev = node.previousElementSibling;
+      if (!prev || !prev.classList.contains('ctx-orig')) return true;
+    }
+    return false;
+  }
+
+  function removeTranslations() {
+    detachFollow();
+    document.querySelectorAll('.ctx-trans').forEach((node) => node.remove());
+    document.querySelectorAll('[data-ctx-done="1"]').forEach((el) => {
+      delete el.dataset.ctxDone;
+    });
+    document.querySelectorAll('.ctx-orig, .ctx-pending').forEach((el) => {
+      el.classList.remove('ctx-orig', 'ctx-pending');
+    });
+    document.documentElement.classList.remove('ctx-trans-hidden');
+    state.blocks = [];
+    state.pending = [];
+    state.total = 0;
+    state.done = 0;
+    state.failed = 0;
+    state.context = null;
+  }
+
+  async function runPool(tasks, concurrency) {
+    let next = 0;
+    const workers = new Array(Math.min(concurrency, tasks.length)).fill(0).map(async () => {
+      while (true) {
+        if (state.abort) return;
+        const index = next++;
+        if (index >= tasks.length) return;
+        await tasks[index]();
+      }
+    });
+    await Promise.all(workers);
+  }
+
+  async function translateBlocks(blocks) {
+    if (!blocks.length) return;
+    state.total += blocks.length;
+    if (state.settings.animation !== false) {
+      blocks.forEach((block) => block.el.classList.add('ctx-pending'));
+    }
+    const batches = makeBatches(blocks);
+    const tasks = batches.map((batch) => async () => {
+      if (state.abort) {
+        batch.forEach((block) => block.el.classList.remove('ctx-pending'));
+        return;
+      }
+      try {
+        const map = await translateBatch(batch, state.context);
+        if (state.abort) {
+          batch.forEach((block) => block.el.classList.remove('ctx-pending'));
+          return;
+        }
+        for (const block of batch) {
+          const raw = map[String(block.id)] != null ? map[String(block.id)] : map[block.id];
+          const text = raw == null ? '' : String(raw);
+          if (text.trim() && renderTranslation(block, text)) {
+            state.done += 1;
+          } else {
+            block.el.classList.remove('ctx-pending');
+            state.failed += 1;
+          }
+        }
+      } catch (err) {
+        batch.forEach((block) => block.el.classList.remove('ctx-pending'));
+        state.failed += batch.length;
+        console.warn('[语境翻译] 批次失败：', err && err.message ? err.message : err);
+      }
+      if (!state.abort) {
+        showHud(`翻译中 ${state.done + state.failed}/${state.total}…`);
+      }
+    });
+    await runPool(tasks, Math.max(1, Math.min(4, Number(state.settings.concurrency) || 2)));
+  }
+
+  /* ---------------- 滚动继续翻译 ---------------- */
+  function takeVisiblePending() {
+    const visible = [];
+    const rest = [];
+    for (const block of state.pending) {
+      if (visibleBlock(block.el, 250)) visible.push(block);
+      else rest.push(block);
+    }
+    state.pending = rest;
+    return visible;
+  }
+
+  function attachFollow() {
+    detachFollow();
+    if (!state.pending.length) return;
+    state.following = true;
+    state.scrollHandler = () => {
+      clearTimeout(state.scrollTimer);
+      state.scrollTimer = setTimeout(() => {
+        void followTick();
+      }, 450);
+    };
+    state.clickHandler = () => {
+      // 点击可能展开目录 / 切换内容，稍等布局稳定后补翻
+      setTimeout(() => {
+        void followTick();
+      }, 450);
+    };
+    window.addEventListener('scroll', state.scrollHandler, { passive: true });
+    window.addEventListener('resize', state.scrollHandler, { passive: true });
+    // 有些站点正文在内部滚动容器里，捕获阶段监听能收到这些滚动
+    document.addEventListener('scroll', state.scrollHandler, { capture: true, passive: true });
+    document.addEventListener('click', state.clickHandler, true);
+  }
+
+  function detachFollow() {
+    if (state.scrollHandler) {
+      window.removeEventListener('scroll', state.scrollHandler);
+      window.removeEventListener('resize', state.scrollHandler);
+      document.removeEventListener('scroll', state.scrollHandler, true);
+      state.scrollHandler = null;
+    }
+    if (state.clickHandler) {
+      document.removeEventListener('click', state.clickHandler, true);
+      state.clickHandler = null;
+    }
+    clearTimeout(state.scrollTimer);
+    state.scrollTimer = null;
+    state.following = false;
+  }
+
+  async function followTick() {
+    if (!state.following || state.running || state.abort) return;
+    const visible = takeVisiblePending();
+    if (!visible.length) return;
+    state.running = true;
+    try {
+      await translateBlocks(visible);
+    } finally {
+      state.running = false;
+    }
+    if (state.abort) return;
+    if (state.pending.length) {
+      showHud(`已翻译 ${state.done} 段 · 滚动继续翻译`);
+    } else {
+      detachFollow();
+      showHud(`翻译完成：${state.done} 段${state.failed ? `，失败 ${state.failed} 段` : ''}`, { autoHide: 3000 });
+    }
+  }
+
+  /* ---------------- 主流程 ---------------- */
+  async function startTranslate(options = {}) {
+    if (state.running) return { ok: false, error: '正在翻译中，请稍候' };
+
+    await readSettings();
+    if (options.mode === 'fast') {
+      // 快捷键「快速翻译」：强制不语境、不思考
+      state.enhanced = false;
+      state.contextOn = false;
+      state.thinking = 'off';
+    } else if (options.mode === 'precise') {
+      // 快捷键「精确翻译」：强制语境分析 + 思考模式
+      state.enhanced = true;
+      state.contextOn = true;
+      state.thinking = 'on';
+    } else {
+      state.enhanced = matchEnhancedSite();
+      state.contextOn = state.enhanced ? true : state.settings.contextEnabled !== false;
+      state.thinking = state.enhanced ? 'on' : resolveThinkingMode();
+    }
+    applyDisplayClass();
+    if (!state.settings.apiKey) {
+      showHud('请先点击扩展图标 → 设置，填写 API Key', { error: true, autoHide: 8000 });
+      return { ok: false, error: '未配置 API Key' };
+    }
+
+    if (options.force || hasLegacyTranslations()) removeTranslations();
+    detachFollow();
+    clearPending();
+
+    const blocks = extractBlocks();
+    if (!blocks.length) {
+      showHud('没有找到可翻译的正文（或已经全部翻译）', { autoHide: 4000 });
+      return { ok: false, error: '没有可翻译的文本' };
+    }
+
+    const viewportMode = state.settings.range !== 'page';
+
+    state.blocks = blocks;
+    state.pending = [];
+    state.abort = false;
+    state.context = null;
+    state.total = 0;
+    state.done = 0;
+    state.failed = 0;
+    state.running = true;
+    if (state.enhanced) {
+      showHud('增强模式：分析全文语境并开启思考…');
+    } else if (state.contextOn) {
+      showHud('正在分析全文语境…' + (state.thinking === 'on' ? '（思考模式）' : ''));
+    } else {
+      showHud('快速翻译中…');
+    }
+
+    try {
+      if (state.contextOn) {
+        try {
+          state.context = await analyzeContext(blocks);
+          if (state.context) {
+            const bits = [state.context.style, state.context.topic].filter(Boolean);
+            showHud('语境已建立：' + (bits.join(' · ') || '完成'));
+          }
+        } catch (err) {
+          state.context = null;
+          showHud('语境分析失败，改为直接翻译', { error: true });
+          await sleep(900);
+        }
+      }
+      if (state.abort) return { ok: false, error: '已取消' };
+
+      // 语境分析要花一点时间，此时页面布局已稳定、用户也可能滚动过，重新取当前可视区
+      let selected = viewportMode ? blocks.filter((b) => visibleBlock(b.el, 250)) : blocks;
+      // 论文标题通常在最上面：即使当前没滚到顶部，也把正文第一个 H1 一起翻掉
+      if (viewportMode) {
+        const titleBlock = blocks.find((b) => b.el.tagName === 'H1' && !selected.includes(b));
+        if (titleBlock) selected = selected.concat([titleBlock]);
+      }
+      if (!selected.length) {
+        showHud('当前可视区没有可翻译的正文，往下滚动一点再试', { autoHide: 4000 });
+        return { ok: false, error: '可视区没有可翻译内容' };
+      }
+      state.pending = blocks.filter((b) => !selected.includes(b));
+
+      await translateBlocks(selected);
+    } finally {
+      state.running = false;
+    }
+
+    if (state.abort) {
+      detachFollow();
+      showHud('已停止翻译', { autoHide: 2500 });
+      return { ok: true, done: state.done, failed: state.failed, aborted: true };
+    }
+
+    if (viewportMode && state.settings.follow && state.pending.length) {
+      attachFollow();
+      showHud(`已翻译 ${state.done} 段 · 滚动继续翻译`);
+    } else if (state.failed > 0) {
+      detachFollow();
+      showHud(`完成 ${state.done} 段，失败 ${state.failed} 段`, { error: true, autoHide: 7000 });
+    } else {
+      detachFollow();
+      showHud(`翻译完成：${state.done} 段`, { autoHide: 2500 });
+    }
+
+    return { ok: true, done: state.done, failed: state.failed, total: state.total, pending: state.pending.length };
+  }
+
+  async function toggleTranslate() {
+    if (state.running) return { ok: false, error: '正在翻译中' };
+    const hasTranslation = document.querySelectorAll('.ctx-trans').length > 0;
+    if (!hasTranslation) return startTranslate({});
+    const hidden = document.documentElement.classList.toggle('ctx-trans-hidden');
+    applyDisplayClass();
+    if (hidden && state.following) {
+      detachFollow();
+      showHud('译文已隐藏，已停止自动翻译', { autoHide: 2500 });
+    } else if (
+      !hidden &&
+      !state.following &&
+      state.pending.length &&
+      state.settings.follow &&
+      state.settings.range !== 'page'
+    ) {
+      attachFollow();
+      showHud(`已显示译文 · 滚动继续翻译（剩余 ${state.pending.length} 段）`, { autoHide: 2500 });
+    }
+    return { ok: true, hidden };
+  }
+
+  function stopTranslate() {
+    state.abort = true;
+    state.following = false;
+    detachFollow();
+    clearPending();
+    showHud('已停止翻译', { autoHide: 2500 });
+    return { ok: true };
+  }
+
+  function getStatus() {
+    return {
+      ok: true,
+      running: state.running,
+      following: state.following,
+      total: state.total,
+      done: state.done,
+      failed: state.failed,
+      translated: document.querySelectorAll('.ctx-trans').length,
+      hidden: document.documentElement.classList.contains('ctx-trans-hidden'),
+      pending: state.pending.length,
+      enhanced: state.enhanced,
+      contextOn: state.contextOn,
+      thinking: state.thinking,
+      mode: state.enhanced ? 'enhanced' : state.contextOn ? 'context' : 'fast'
+    };
+  }
+
+  /* ---------------- 划词翻译 ---------------- */
+  let selBtn = null;
+  let selCard = null;
+  let selText = '';
+  let selReqId = 0;
+
+  function removeSelectionUI() {
+    if (selBtn) {
+      selBtn.remove();
+      selBtn = null;
+    }
+    if (selCard) {
+      selCard.remove();
+      selCard = null;
+    }
+  }
+
+  function clearSelectionUI() {
+    selReqId += 1;
+    removeSelectionUI();
+  }
+
+  function selectionAllowed() {
+    return state.settings.selectionTranslate !== false;
+  }
+
+  function getSelectionText() {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return '';
+    return String(sel.toString() || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function getSelectionRect() {
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return null;
+    const range = sel.getRangeAt(0);
+    const rects = range.getClientRects();
+    return rects.length ? rects[rects.length - 1] : range.getBoundingClientRect();
+  }
+
+  function insideSelectionUI(target) {
+    return !!(target && target.closest && target.closest('.ctx-sel-card, .ctx-sel-btn'));
+  }
+
+  function positionCard(card, rect) {
+    const margin = 10;
+    const width = Math.min(340, window.innerWidth - margin * 2);
+    card.style.width = width + 'px';
+    const left = Math.min(Math.max(rect.left, margin), Math.max(margin, window.innerWidth - width - margin));
+    let top = rect.bottom + 8;
+    card.style.left = left + 'px';
+    card.style.top = top + 'px';
+    const height = card.offsetHeight;
+    if (top + height > window.innerHeight - margin) {
+      top = Math.max(margin, rect.top - height - 8);
+      card.style.top = top + 'px';
+    }
+  }
+
+  function copyText(text) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text);
+        return;
+      }
+    } catch (e) {
+      /* 回退到 execCommand */
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    } catch (e) {
+      /* 忽略 */
+    }
+  }
+
+  function showSelectionButton(text) {
+    clearSelectionUI();
+    if (!selectionAllowed()) return;
+    const rect = getSelectionRect();
+    if (!rect) return;
+    selText = text;
+    const btn = document.createElement('div');
+    btn.className = 'ctx-ui ctx-sel-btn';
+    btn.textContent = '译';
+    btn.title = '划词翻译';
+    btn.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      void translateSelection(text, rect);
+    });
+    (document.body || document.documentElement).appendChild(btn);
+    selBtn = btn;
+    const left = Math.min(Math.max(rect.right + 4, 8), window.innerWidth - 38);
+    const top = Math.min(Math.max(rect.bottom + 6, 8), window.innerHeight - 38);
+    btn.style.left = left + 'px';
+    btn.style.top = top + 'px';
+  }
+
+  function createSelectionCard(rect) {
+    clearSelectionUI();
+    const card = document.createElement('div');
+    card.className = 'ctx-ui ctx-sel-card';
+    card.innerHTML =
+      '<div class="ctx-sel-head"><span class="ctx-sel-title">划词翻译</span>' +
+      '<button class="ctx-sel-close" type="button" aria-label="关闭">×</button></div>' +
+      '<div class="ctx-sel-src"></div>' +
+      '<div class="ctx-sel-trans loading">翻译中…</div>' +
+      '<div class="ctx-sel-foot"><button class="ctx-sel-copy" type="button">复制译文</button></div>';
+    card.querySelector('.ctx-sel-src').textContent =
+      selText.length > 180 ? selText.slice(0, 180) + '…' : selText;
+    card.addEventListener('mousedown', (e) => e.stopPropagation());
+    card.querySelector('.ctx-sel-close').addEventListener('click', () => clearSelectionUI());
+    card.querySelector('.ctx-sel-copy').addEventListener('click', () => {
+      const trans = card.querySelector('.ctx-sel-trans');
+      copyText(trans.textContent || '');
+      const btn = card.querySelector('.ctx-sel-copy');
+      btn.textContent = '已复制';
+      setTimeout(() => {
+        btn.textContent = '复制译文';
+      }, 1200);
+    });
+    (document.body || document.documentElement).appendChild(card);
+    positionCard(card, rect);
+    selCard = card;
+    return card;
+  }
+
+  async function translateSelection(text, rect) {
+    const card = createSelectionCard(rect);
+    const transEl = card.querySelector('.ctx-sel-trans');
+    const reqId = ++selReqId;
+    try {
+      await readSettings();
+      if (!state.settings.apiKey) throw new Error('未配置 API Key，请到扩展设置里填写');
+      const enhanced = matchEnhancedSite();
+      const thinking = enhanced ? 'on' : resolveThinkingMode();
+      const lang = state.settings.targetLang || '中文（简体）';
+      const title = (document.title || '').trim();
+      let sys =
+        `你是专业翻译引擎。把用户给出的文本翻译成${lang}，只输出译文，不要解释、不要加引号。` +
+        '保留公式、代码、URL 和专有名词。';
+      if (title) sys += `\n文章标题（仅用于把握语气）：${title}`;
+      const content = await sendChat(
+        [
+          { role: 'system', content: sys },
+          { role: 'user', content: text }
+        ],
+        { temperature: 0.2, maxTokens: thinking === 'on' ? 3000 : 1500, jsonMode: false, thinking }
+      );
+      if (reqId !== selReqId) return;
+      transEl.classList.remove('loading');
+      transEl.textContent = String(content || '').trim() || '（空译文）';
+      positionCard(card, rect);
+    } catch (err) {
+      if (reqId !== selReqId) return;
+      transEl.classList.remove('loading');
+      transEl.classList.add('ctx-sel-error');
+      transEl.textContent = '翻译失败：' + (err && err.message ? err.message : String(err));
+      positionCard(card, rect);
+    }
+  }
+
+  document.addEventListener(
+    'mouseup',
+    (e) => {
+      if (!selectionAllowed()) return;
+      if (insideSelectionUI(e.target)) return;
+      setTimeout(() => {
+        const text = getSelectionText();
+        if (!text || text.length < 2 || text.length > 3000) {
+          if (!text) clearSelectionUI();
+          return;
+        }
+        showSelectionButton(text);
+      }, 10);
+    },
+    true
+  );
+
+  document.addEventListener(
+    'mousedown',
+    (e) => {
+      if (!selCard && !selBtn) return;
+      if (insideSelectionUI(e.target)) return;
+      clearSelectionUI();
+    },
+    true
+  );
+
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'Escape' && (selCard || selBtn)) {
+        e.stopPropagation();
+        clearSelectionUI();
+      }
+    },
+    true
+  );
+
+  window.addEventListener(
+    'scroll',
+    () => {
+      if (selCard || selBtn) clearSelectionUI();
+    },
+    { passive: true }
+  );
+
+  /* ---------------- 消息与调试 ---------------- */
+  if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
+    chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+      const type = msg && msg.type;
+      if (type === 'translate') {
+        startTranslate({}).then(sendResponse);
+        return true;
+      }
+      if (type === 'retranslate') {
+        startTranslate({ force: true }).then(sendResponse);
+        return true;
+      }
+      if (type === 'translateFast') {
+        startTranslate({ mode: 'fast', force: true }).then(sendResponse);
+        return true;
+      }
+      if (type === 'translatePrecise') {
+        startTranslate({ mode: 'precise', force: true }).then(sendResponse);
+        return true;
+      }
+      if (type === 'translateStart') {
+        startTranslate({}).then(sendResponse);
+        return true;
+      }
+      if (type === 'toggle') {
+        toggleTranslate().then(sendResponse);
+        return true;
+      }
+      if (type === 'stop') {
+        sendResponse(stopTranslate());
+        return false;
+      }
+      if (type === 'getStatus') {
+        sendResponse(getStatus());
+        return false;
+      }
+      return false;
+    });
+  }
+
+  // 设置变化时立即切换显示方式（覆盖原文 / 双语对照），不需要重新翻译
+  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area && area !== 'local') return;
+      if (changes.display) {
+        state.settings.display = changes.display.newValue === 'bilingual' ? 'bilingual' : 'replace';
+        applyDisplayClass();
+      }
+      if (changes.headingDisplay) {
+        const v = changes.headingDisplay.newValue;
+        state.settings.headingDisplay = ['follow', 'replace', 'bilingual'].includes(v) ? v : 'follow';
+        applyDisplayClass();
+      }
+      if (changes.translateToc) {
+        state.settings.translateToc = changes.translateToc.newValue !== false;
+      }
+      if (changes.enhancedSites) {
+        state.settings.enhancedSites = Array.isArray(changes.enhancedSites.newValue) ? changes.enhancedSites.newValue : [];
+      }
+      if (changes.contextEnabled) {
+        state.settings.contextEnabled = changes.contextEnabled.newValue === true;
+      }
+      if (changes.thinkingMode) {
+        state.settings.thinkingMode = changes.thinkingMode.newValue;
+      }
+      if (changes.selectionTranslate) {
+        state.settings.selectionTranslate = changes.selectionTranslate.newValue !== false;
+      }
+    });
+  }
+
+  window.__ctxTranslate = {
+    startTranslate,
+    toggleTranslate,
+    stopTranslate,
+    getStatus,
+    extractBlocks,
+    removeTranslations,
+    // 供测试/调试使用
+    parseJSON,
+    makeBatches,
+    meaningful,
+    buildBlock,
+    debugBlock: (el) => ({
+      tag: el.tagName,
+      skip: shouldSkip(el),
+      toc: isToc(el),
+      layout: hasLayout(el),
+      hasBlockChild: !!el.querySelector(BLOCK_SELECTOR),
+      text: buildBlock(el).text,
+      rect: (() => {
+        const r = el.getBoundingClientRect();
+        return { top: Math.round(r.top), bottom: Math.round(r.bottom), h: Math.round(r.height) };
+      })()
+    }),
+    getContext: () => state.context
+  };
+
+  // 页面加载后先读取一次设置，划词翻译等功能需要它
+  readSettings().catch(() => {});
+
+  // 供自动化测试使用：设置 window.__CTX_TEST__ = true 后，等页面布局稳定再自动翻译
+  if (window.__CTX_TEST__) {
+    let started = false;
+    const begin = () => {
+      if (started) return;
+      started = true;
+      setTimeout(() => {
+        startTranslate({}).catch(() => {});
+      }, 120);
+    };
+    if (document.readyState === 'complete') {
+      begin();
+    } else {
+      window.addEventListener('load', begin, { once: true });
+      // 兜底：外部资源加载慢时也不让测试一直等
+      setTimeout(begin, 1500);
+    }
+  }
+})();
+

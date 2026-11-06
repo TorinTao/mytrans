@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>语境翻译测试文章</title>
+  <link rel="stylesheet" href="../content.css" />
+  <style>
+    body { font: 16px/1.7 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; max-width: 760px; margin: 20px auto; }
+    header, footer { color: #888; }
+    table { border-collapse: collapse; }
+    td, th { border: 1px solid #ccc; padding: 6px 10px; }
+  </style>
+</head>
+<body>
+  <header>
+    <nav>首页 产品 关于我们 联系我们 登录注册</nav>
+  </header>
+
+  <main>
+    <h1>Why Context Matters in Machine Translation</h1>
+
+    <p>Modern neural machine translation has improved dramatically over the past decade. However, translating a document sentence by sentence still loses information that only the broader context can provide.</p>
+    <p>Consider a paragraph that introduces a new term, such as "retrieval-augmented generation". A translator that sees only one sentence may render it differently each time, which confuses readers.</p>
+
+    <h2>Three practical techniques</h2>
+    <ul>
+      <li>Analyze the article topic and writing style before translating anything.</li>
+      <li>Extract a glossary of key terms and reuse it consistently across paragraphs.</li>
+      <li>Review translations against the original tone, not only for accuracy.</li>
+    </ul>
+
+    <blockquote>Context is not a luxury; it is the difference between a literal and a usable translation.</blockquote>
+
+    <table>
+      <tr><th>Technique</th><th>Benefit</th></tr>
+      <tr><td>Glossary locking</td><td>Consistent terminology across the document and the page.</td></tr>
+    </table>
+
+    <p>Let us look at an example implementation in code:</p>
+    <pre><code>translate(block, context)</code></pre>
+
+    <p>Some paragraphs are repeated to test de-duplication. Some paragraphs are repeated to test de-duplication.</p>
+    <p>42</p>
+    <p>This concluding paragraph is intentionally long enough to be considered meaningful by the extractor, and it mentions the final takeaway: build context first, then translate.</p>
+  </main>
+
+  <footer>© 2024 Example Site · Privacy Policy</footer>
+
+  <div id="report">pending</div>
+  <div id="debug">pending</div>
+
+  <script>
+    window.__CTX_TEST__ = true;
+    window.__MOCK_STATS__ = { contextCalls: 0, batchCalls: 0, contextInSystem: 0 };
+
+    window.chrome = {
+      runtime: {
+        lastError: null,
+        onMessage: { addListener: function () {} },
+        sendMessage: function (msg, cb) {
+          if (!msg || msg.type !== 'chat') return;
+          const user = msg.messages[msg.messages.length - 1].content;
+          let content;
+          if (user.indexOf('"blocks"') >= 0) {
+            window.__MOCK_STATS__.batchCalls += 1;
+            if (msg.messages[0].content.indexOf('全文语境参考') >= 0) {
+              window.__MOCK_STATS__.contextInSystem += 1;
+            }
+            try {
+              const payload = JSON.parse(user);
+              const translations = {};
+              for (const b of payload.blocks) translations[String(b.id)] = '【译文】' + b.text;
+              content = JSON.stringify({ translations: translations });
+            } catch (e) {
+              content = 'not json';
+            }
+          } else {
+            window.__MOCK_STATS__.contextCalls += 1;
+            content = JSON.stringify({
+              topic: '机器翻译中的上下文作用',
+              style: '说明文',
+              domain: '自然语言处理',
+              terms: [{ src: 'retrieval-augmented generation', dst: '检索增强生成' }],
+              notes: ''
+            });
+          }
+          setTimeout(function () { cb({ ok: true, content: content }); }, location.search.indexOf('slow=1') >= 0 ? 1800 : 3);
+        }
+      },
+      storage: {
+        local: {
+          get: function (keys, cb) {
+            const base = {
+              apiKey: 'test-key',
+              baseUrl: 'https://api.deepseek.com',
+              model: 'deepseek-chat',
+              targetLang: '中文（简体）',
+              contextEnabled: true,
+              thinkingMode: 'off',
+              enhancedSites: [],
+              settingsVersion: 2,
+              batchSize: 12,
+              concurrency: 2,
+              maxBlocks: 300,
+              maxCharsPerBatch: 3500,
+              jsonMode: true,
+              range: 'page',
+              follow: false,
+              translateTables: true
+            };
+            setTimeout(function () { cb(base); }, 0);
+          }
+        }
+      }
+    };
+  </script>
+
+  <script src="../content.js"></script>
+
+  <script>
+    (function wait() {
+      const api = window.__ctxTranslate;
+      if (!api) return setTimeout(wait, 50);
+      const check = async function () {
+        const s = api.getStatus();
+        if (s.running || s.translated === 0) return setTimeout(check, 100);
+        const r1 = await api.toggleTranslate(); // 隐藏
+        const hiddenAfterHide = api.getStatus().hidden;
+        const r2 = await api.toggleTranslate(); // 显示
+        const hiddenAfterShow = api.getStatus().hidden;
+        document.getElementById('report').textContent =
+          'translated=' + s.translated + '; failed=' + s.failed + '; running=' + s.running +
+          '; hide=' + hiddenAfterHide + '; show=' + hiddenAfterShow;
+        document.getElementById('debug').textContent =
+          JSON.stringify(window.__MOCK_STATS__);
+      };
+      setTimeout(check, 100);
+    })();
+  </script>
+</body>
+</html>

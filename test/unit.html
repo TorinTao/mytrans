@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>语境翻译单元测试</title>
+</head>
+<body>
+  <nav>导航 链接 登录</nav>
+  <h1>Article heading</h1>
+  <p>First paragraph with enough meaningful words to translate.</p>
+  <p>Second paragraph, also long enough for the extractor to pick it up.</p>
+  <p>Second paragraph, also long enough for the extractor to pick it up.</p>
+  <p>42</p>
+  <pre><code>const x = 1;</code></pre>
+  <div id="report">pending</div>
+
+  <script>
+    window.chrome = {
+      runtime: {
+        lastError: null,
+        onMessage: { addListener: function () {} },
+        sendMessage: function () {}
+      },
+      storage: {
+        local: {
+          get: function (keys, cb) {
+            setTimeout(function () {
+              cb({
+                apiKey: '',
+                baseUrl: 'https://api.deepseek.com',
+                model: 'deepseek-chat',
+                targetLang: '中文（简体）',
+                contextEnabled: true,
+                thinkingMode: 'off',
+                enhancedSites: [],
+                settingsVersion: 2,
+                batchSize: 12,
+                concurrency: 2,
+                maxBlocks: 300,
+                maxCharsPerBatch: 3500,
+                jsonMode: true
+              });
+            }, 0);
+          }
+        }
+      }
+    };
+  </script>
+
+  <script src="../content.js"></script>
+
+  <script>
+    (async function run() {
+      const api = window.__ctxTranslate;
+      const results = [];
+      const check = (name, cond, extra) => results.push((cond ? 'PASS ' : 'FAIL ') + name + (extra ? ' :: ' + extra : ''));
+
+      // 1. parseJSON 容错
+      let v = api.parseJSON('```json\n{"a":1}\n```');
+      check('parseJSON codefence', v && v.a === 1, JSON.stringify(v));
+
+      v = api.parseJSON('前缀 {"translations": {"1": "你好", }, } 后缀');
+      check('parseJSON trailing comma + 前后缀', v && v.translations && v.translations['1'] === '你好', JSON.stringify(v));
+
+      v = api.parseJSON('{"translations":{"1":"a"}}');
+      check('parseJSON plain', v.translations['1'] === 'a', JSON.stringify(v));
+
+      let threw = false;
+      try { api.parseJSON('not json at all'); } catch (e) { threw = true; }
+      check('parseJSON invalid throws', threw);
+
+      // 2. meaningful 过滤
+      check('meaningful("42") false', api.meaningful('42') === false);
+      check('meaningful("Hello world") true', api.meaningful('Hello world') === true);
+
+      // 2b. 行内公式转占位符
+      const mathP = document.createElement('p');
+      mathP.innerHTML = 'Energy <math><mi>E</mi></math> equals mass <math><mi>m</mi></math> times light speed squared.';
+      const mathBlock = api.buildBlock(mathP);
+      check(
+        'buildBlock math tokens',
+        mathBlock.text.indexOf('⟦MATH1⟧') >= 0 &&
+          mathBlock.text.indexOf('⟦MATH2⟧') >= 0 &&
+          mathBlock.maths.length === 2,
+        mathBlock.text
+      );
+
+      // 3. 正文抽取：nav/code/短数字/重复段落
+      const blocks = api.extractBlocks();
+      const texts = blocks.map((b) => b.text);
+      check('extract count === 3', blocks.length === 3, JSON.stringify(texts));
+      check('extract skips nav', !texts.some((t) => t.indexOf('导航') >= 0), JSON.stringify(texts));
+      check('extract skips code', !texts.some((t) => t.indexOf('const x') >= 0));
+      check('extract skips 42', !texts.some((t) => t === '42'));
+      check('extract dedupes repeated paragraph', texts.filter((t) => t.indexOf('Second paragraph') >= 0).length === 1);
+
+      // 4. makeBatches：30 段按每批 12 段 = 3 批
+      const fake = Array.from({ length: 30 }, (_, i) => ({ id: i + 1, text: 'x'.repeat(10) }));
+      const batches = api.makeBatches(fake);
+      check('makeBatches 30 -> 3 batches of <=12', batches.length === 3 && batches.every((b) => b.length <= 12), JSON.stringify(batches.map((b) => b.length)));
+
+      // 5. 无 API Key 时拒绝翻译
+      const res = await api.startTranslate({});
+      check('startTranslate without key rejects', res && res.ok === false && /API Key/.test(res.error || ''), JSON.stringify(res));
+
+      // 6. 未翻译状态
+      const status = api.getStatus();
+      check('status initial translated=0', status.translated === 0 && status.running === false, JSON.stringify(status));
+
+      const passed = results.filter((r) => r.startsWith('PASS')).length;
+      document.getElementById('report').textContent = 'PASS ' + passed + ' / ' + results.length + ' :: ' + results.join(' | ');
+    })();
+  </script>
+</body>
+</html>

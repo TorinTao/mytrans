@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>划词翻译测试</title>
+  <link rel="stylesheet" href="../content.css" />
+  <style>
+    body { font: 16px/1.7 -apple-system, "Segoe UI", sans-serif; max-width: 720px; margin: 30px auto; }
+  </style>
+</head>
+<body>
+  <h1>Selection Translation Test</h1>
+  <p id="sel-target">Context helps machine translation produce coherent output with consistent terminology, and selected text can be translated independently without translating the whole page.</p>
+
+  <div id="report">pending</div>
+
+  <script>
+    window.__SEL_STATS__ = { chat: 0, selectionRequests: 0, jsonModeFalse: 0, thinkingOn: 0 };
+    var off = new URLSearchParams(location.search).get('off') === '1';
+    var settings = {
+      apiKey: 'sel-test-key',
+      baseUrl: 'https://api.deepseek.com',
+      model: 'deepseek-flash',
+      targetLang: '中文（简体）',
+      contextEnabled: false,
+      thinkingMode: 'off',
+      enhancedSites: [],
+      settingsVersion: 2,
+      batchSize: 8,
+      concurrency: 2,
+      maxBlocks: 50,
+      maxCharsPerBatch: 3000,
+      jsonMode: true,
+      range: 'viewport',
+      follow: true,
+      translateTables: false,
+      translateToc: true,
+      display: 'replace',
+      headingDisplay: 'follow',
+      animation: true,
+      selectionTranslate: !off
+    };
+
+    window.chrome = {
+      runtime: {
+        lastError: null,
+        onMessage: { addListener: function () {} },
+        sendMessage: function (msg, cb) {
+          if (!msg || msg.type !== 'chat') return;
+          window.__SEL_STATS__.chat += 1;
+          if (msg.jsonMode === false) window.__SEL_STATS__.selectionRequests += 1;
+          if (msg.jsonMode === false) window.__SEL_STATS__.jsonModeFalse += 1;
+          if (msg.thinking === 'on') window.__SEL_STATS__.thinkingOn += 1;
+          var user = msg.messages[msg.messages.length - 1].content;
+          var content;
+          if (user.indexOf('"blocks"') >= 0) {
+            var payload = JSON.parse(user);
+            var translations = {};
+            for (var i = 0; i < payload.blocks.length; i++) {
+              translations[String(payload.blocks[i].id)] = '【页译】' + payload.blocks[i].text;
+            }
+            content = JSON.stringify({ translations: translations });
+          } else {
+            content = '【划词】' + user;
+          }
+          setTimeout(function () { cb({ ok: true, content: content }); }, 5);
+        }
+      },
+      storage: {
+        local: {
+          get: function (keys, cb) { setTimeout(function () { cb(settings); }, 0); },
+          set: function (obj, cb) { if (cb) setTimeout(cb, 0); }
+        }
+      }
+    };
+  </script>
+
+  <script src="../content.js"></script>
+</body>
+</html>

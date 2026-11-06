@@ -1,0 +1,237 @@
+/* 语境翻译 — 译文样式、覆盖模式、翻译中动画与悬浮提示 */
+.ctx-trans {
+  display: block;
+  margin: 0.35em 0 0.75em;
+  padding-left: 0.65em;
+  border-left: 2px solid rgba(236, 72, 153, 0.5);
+  color: inherit;
+  opacity: 0.95;
+  font-style: normal;
+  letter-spacing: normal;
+  text-align: inherit;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  animation: ctx-fade-in 0.25s ease-out;
+}
+
+@keyframes ctx-fade-in {
+  from { opacity: 0; transform: translateY(2px); }
+  to { opacity: 0.95; transform: none; }
+}
+
+/* ---------- 正文：双语对照（非默认） ---------- */
+html:not(.ctx-replace) .ctx-trans.ctx-trans-li {
+  list-style: none;
+}
+
+/* ---------- 正文：覆盖原文（默认） ---------- */
+html.ctx-replace .ctx-orig:not(.ctx-orig-heading) {
+  display: none !important;
+}
+
+html.ctx-replace .ctx-trans:not(.ctx-trans-heading) {
+  border-left: none;
+  padding-left: 0;
+  margin: 0 0 0.5em;
+  opacity: 1;
+}
+
+html.ctx-replace .ctx-trans.ctx-trans-li {
+  list-style: inherit;
+}
+
+/* ---------- 标题：覆盖原文 ---------- */
+html.ctx-heading-replace .ctx-orig-heading {
+  display: none !important;
+}
+
+html.ctx-heading-replace .ctx-trans.ctx-trans-heading {
+  border-left: none;
+  padding-left: 0;
+  margin: 0.2em 0 0.6em;
+  opacity: 1;
+}
+
+/* ---------- 标题：双语对照（继承原标题字号） ---------- */
+html:not(.ctx-heading-replace) .ctx-trans.ctx-trans-heading {
+  opacity: 0.92;
+  margin: 0.1em 0 0.55em;
+  border-left-color: rgba(236, 72, 153, 0.3);
+}
+
+/* ---------- 目录译文：包在链接内部，覆盖模式只显示译文、链接仍可点 ---------- */
+.ctx-trans.ctx-trans-toc {
+  display: block;
+  font-size: 0.95em;
+  opacity: 0.92;
+  margin: 0.1em 0 0.3em;
+  padding-left: 0;
+  border-left: none;
+}
+
+html.ctx-replace .ctx-trans.ctx-trans-toc {
+  margin: 0;
+  font-size: inherit;
+  opacity: 1;
+}
+
+.ctx-trans.ctx-trans-cell {
+  margin: 0.2em 0 0;
+  font-size: 0.92em;
+  border-left-color: rgba(236, 72, 153, 0.3);
+}
+
+/* 从原文克隆进译文的 MathML 公式保持原始字号 */
+.ctx-trans math {
+  font-size: 1em;
+}
+
+/* ---------- 正在翻译的段落 ---------- */
+.ctx-pending {
+  outline: 1.5px dashed rgba(236, 72, 153, 0.7);
+  outline-offset: 2px;
+  border-radius: 3px;
+  background-image: linear-gradient(
+    100deg,
+    rgba(236, 72, 153, 0) 25%,
+    rgba(236, 72, 153, 0.1) 50%,
+    rgba(236, 72, 153, 0) 75%
+  );
+  background-size: 200% 100%;
+  animation: ctx-pending-pulse 1.2s ease-in-out infinite, ctx-pending-shimmer 1.4s linear infinite;
+}
+
+@keyframes ctx-pending-pulse {
+  0%, 100% { outline-color: rgba(236, 72, 153, 0.25); }
+  50% { outline-color: rgba(236, 72, 153, 0.9); }
+}
+
+@keyframes ctx-pending-shimmer {
+  from { background-position: 180% 0; }
+  to { background-position: -80% 0; }
+}
+
+html.ctx-trans-hidden .ctx-trans {
+  display: none !important;
+}
+
+#ctx-hud {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 2147483647;
+  max-width: 340px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font: 12px/1.5 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  color: #3b3643;
+  background: rgba(255, 255, 255, 0.97);
+  border: 1px solid #f5d9e7;
+  border-left: 3px solid #ec4899;
+  box-shadow: 0 6px 20px rgba(236, 72, 153, 0.18);
+  font-weight: 500;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+#ctx-hud.ctx-hud-show {
+  opacity: 1;
+  transform: none;
+}
+
+#ctx-hud.ctx-hud-error {
+  background: #fef2f2;
+  color: #b91c1c;
+  border-color: #fecaca;
+  border-left-color: #ef4444;
+}
+
+/* ---------- 划词翻译 ---------- */
+.ctx-sel-btn {
+  position: fixed;
+  z-index: 2147483647;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #f472b6, #ec4899);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 700 13px/1 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  box-shadow: 0 4px 14px rgba(236, 72, 153, 0.4);
+  cursor: pointer;
+  user-select: none;
+}
+.ctx-sel-btn:hover { filter: brightness(1.06); }
+
+.ctx-sel-card {
+  position: fixed;
+  z-index: 2147483646;
+  background: #fff;
+  color: #2b2a33;
+  border: 1px solid #f5d9e7;
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(236, 72, 153, 0.2);
+  padding: 10px 12px 8px;
+  font: 13px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  max-height: 60vh;
+  overflow: auto;
+}
+.ctx-sel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.ctx-sel-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #be185d;
+  letter-spacing: 0.4px;
+}
+.ctx-sel-close {
+  border: 0;
+  background: transparent;
+  color: #b09aab;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+.ctx-sel-close:hover { color: #db2777; }
+.ctx-sel-src {
+  font-size: 11px;
+  color: #8b7f8c;
+  border-left: 2px solid #f9a8d4;
+  padding-left: 8px;
+  margin-bottom: 8px;
+  max-height: 3.4em;
+  overflow: hidden;
+}
+.ctx-sel-trans {
+  font-size: 13px;
+  color: #2b2a33;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ctx-sel-trans.loading { color: #a394a4; }
+.ctx-sel-error { color: #b91c1c; }
+.ctx-sel-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+.ctx-sel-copy {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid #eec2d8;
+  background: #fff5fa;
+  color: #be185d;
+  font-size: 11px;
+  cursor: pointer;
+}
+.ctx-sel-copy:hover { background: #fce7f3; }

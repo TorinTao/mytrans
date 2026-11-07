@@ -167,6 +167,9 @@ node test/selection-test.js
 # 屏幕外标题回归
 node test/title-offscreen-test.js
 
+# 滚动补翻 / 批次失败拆分重试
+node test/follow-gap-test.js
+
 # 生成弹窗/设置页/翻译中截图（输出到 test/，已被 gitignore）
 node test/popup-preview.js
 node test/options-preview.js
@@ -209,6 +212,7 @@ $env:CHROME_PATH = "C:\Program Files\Google\Chrome\Application\chrome.exe"
 | 页面提示无法注入 | `chrome://`、扩展商店、PDF 阅读器等页面不支持 |
 | 增强站点没生效 | 检查域名是否精确（`arxiv.org` 会匹配子域名）；刷新页面后重试 |
 | 点击图标没自动翻译 | 确认设置里「论文站点点击图标即翻译」开启，且本页还没有译文 |
+| 中间有一大段没翻译 | 已修复：首轮翻译期间滚动、批次失败都会自动补翻并重试；更新扩展后刷新页面重翻 |
 
 ## 已知限制
 

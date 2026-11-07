@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>跟随翻译测试</title>
+  <link rel="stylesheet" href="../content.css" />
+  <style>
+    body { font: 16px/1.6 -apple-system, "Segoe UI", sans-serif; max-width: 900px; margin: 20px auto; }
+    p { margin: 0 0 14px; }
+  </style>
+</head>
+<body>
+  <article>
+    <h1>Follow Translation Test</h1>
+    <p>Paragraph 1. Machine translation needs context to keep terminology consistent across a long document, and scrolling should continue translating new content as it appears.</p>
+    <p>Paragraph 2. Machine translation needs context to keep terminology consistent across a long document, and scrolling should continue translating new content as it appears.</p>
+    <p>Paragraph 3. Machine translation needs context to keep terminology consistent across a long document, and scrolling should continue translating new content as it appears.</p>
+    <p>Paragraph 4. Machine translation needs context to keep terminology consistent across a long document, and scrolling should continue translating new content as it appears.</p>
+    <p>Paragraph 5. Machine translation needs context to keep terminology consistent across a long document, and scrolling should continue translating new content as it appears.</p>
+    <p>Paragraph 6. Machine translation needs context to keep terminology consistent across a long document, and scrolling should continue translating new content as it appears.</p>
+    <p>Paragraph 7. Machine translation needs context to keep terminology consistent across a long document, and scrolling should continue translating new content as it appears.</p>
+    <p>Paragraph 8. Machine translation needs context to keep terminology consistent across a long document, and scrolling should continue translating new content as it appears.</p>
+    <p>Paragraph 9. Machine translation needs context to keep terminology consistent across a long document, and scrolling should continue translating new content as it appears.</p>
+    <p>Paragraph 10. Machine translation needs context to keep terminology consistent across a long document, and scrolling should continue translating new content as it appears.</p>
+    <p>Paragraph 11. Machine translation needs context to keep terminology consistent across a long document, and scrolling should continue translating new content as it appears.</p>
+    <p>Paragraph 12. Machine translation needs context to keep terminology consistent across a long document, and scrolling should continue translating new content as it appears.</p>
+    <p>Paragraph 13. Machine translation needs context to keep terminology consistent across a long document, and scrolling should continue translating new content as it appears.</p>
+    <p>Paragraph 14. Machine translation needs context to keep terminology consistent across a long document, and scrolling should continue translating new content as it appears.</p>
+    <p>Paragraph 15. Machine translation needs context to keep terminology consistent across a long document, and scrolling should continue translating new content as it appears.</p>
+    <p>Paragraph 16. Machine translation needs context to keep terminology consistent across a long document, and scrolling should continue translating new content as it appears.</p>
+    <p>Paragraph 17. Machine translation needs context to keep terminology consistent across a long document, and scrolling should continue translating new content as it appears.</p>
+    <p>Paragraph 18. Machine translation needs context to keep terminology consistent across a long document, and scrolling should continue translating new content as it appears.</p>
+    <p>Paragraph 19. Machine translation needs context to keep terminology consistent across a long document, and scrolling should continue translating new content as it appears.</p>
+    <p>Paragraph 20. Machine translation needs context to keep terminology consistent across a long document, and scrolling should continue translating new content as it appears.</p>
+  </article>
+
+  <script>
+    var params = new URLSearchParams(location.search);
+    var slow = params.get('slow') === '1';
+    var failFirst = params.get('fail') === '1';
+    window.__FOLLOW_STATS__ = { chat: 0, batches: 0, failures: 0, translated: 0 };
+    var settings = {
+      apiKey: 'follow-test-key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash',
+      targetLang: '中文（简体）', contextEnabled: false, thinkingMode: 'off', enhancedSites: [],
+      settingsVersion: 2, range: 'viewport', follow: true, translateTables: false, translateToc: true,
+      display: 'replace', headingDisplay: 'follow', animation: true, selectionTranslate: true,
+      autoTranslateOnOpen: true, batchSize: 12, concurrency: 2, maxBlocks: 300,
+      maxCharsPerBatch: 3500, jsonMode: true
+    };
+
+    window.chrome = {
+      runtime: {
+        lastError: null,
+        onMessage: { addListener: function () {} },
+        sendMessage: function (msg, cb) {
+          if (!msg || msg.type !== 'chat') return;
+          window.__FOLLOW_STATS__.chat += 1;
+          var user = msg.messages[msg.messages.length - 1].content;
+          if (user.indexOf('"blocks"') < 0) {
+            setTimeout(function () { cb({ ok: true, content: '{"topic":"test","style":"test","domain":"test","terms":[],"notes":""}' }); }, 3);
+            return;
+          }
+          window.__FOLLOW_STATS__.batches += 1;
+          var batchNo = window.__FOLLOW_STATS__.batches;
+          if (failFirst && batchNo <= 2) {
+            window.__FOLLOW_STATS__.failures += 1;
+            setTimeout(function () { cb({ ok: false, error: 'mock batch failure' }); }, 3);
+            return;
+          }
+          var payload = JSON.parse(user);
+          var tr = {};
+          for (var i = 0; i < payload.blocks.length; i++) {
+            tr[String(payload.blocks[i].id)] = '【译】' + payload.blocks[i].text.slice(0, 30);
+          }
+          window.__FOLLOW_STATS__.translated += payload.blocks.length;
+          setTimeout(function () { cb({ ok: true, content: JSON.stringify({ translations: tr }) }); }, slow ? 550 : 3);
+        }
+      },
+      storage: {
+        local: {
+          get: function (keys, cb) { setTimeout(function () { cb(settings); }, 0); },
+          set: function (obj, cb) { if (cb) setTimeout(cb, 0); }
+        }
+      }
+    };
+  </script>
+  <script src="../content.js"></script>
+</body>
+</html>

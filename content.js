@@ -93,7 +93,8 @@
     failed: 0,
     scrollHandler: null,
     clickHandler: null,
-    scrollTimer: null
+    scrollTimer: null,
+    followAgain: false
   };
 
   let hudEl = null;
@@ -440,8 +441,13 @@
   }
 
   function makeBatches(blocks) {
-    const maxBlocks = Math.max(1, Number(state.settings.batchSize) || 12);
-    const maxChars = Math.max(500, Number(state.settings.maxCharsPerBatch) || 3500);
+    let maxBlocks = Math.max(1, Number(state.settings.batchSize) || 12);
+    let maxChars = Math.max(500, Number(state.settings.maxCharsPerBatch) || 3500);
+    // 思考模式的推理也会占用输出预算，批次小一点可以显著降低 JSON 被截断的概率
+    if (state.thinking === 'on') {
+      maxBlocks = Math.min(maxBlocks, 8);
+      maxChars = Math.min(maxChars, 2500);
+    }
     const batches = [];
     let current = [];
     let chars = 0;
@@ -470,10 +476,10 @@
 
     let content;
     try {
-      content = await sendChat(messages, { temperature: 0.3, maxTokens: state.thinking === 'on' ? 8192 : 4096, thinking: state.thinking });
+      content = await sendChat(messages, { temperature: 0.3, maxTokens: state.thinking === 'on' ? 16384 : 8192, thinking: state.thinking });
     } catch (err) {
       await sleep(900);
-      content = await sendChat(messages, { temperature: 0.3, maxTokens: state.thinking === 'on' ? 8192 : 4096, thinking: state.thinking });
+      content = await sendChat(messages, { temperature: 0.3, maxTokens: state.thinking === 'on' ? 16384 : 8192, thinking: state.thinking });
     }
 
     let data;
@@ -481,7 +487,7 @@
       data = parseJSON(content);
     } catch (err) {
       await sleep(500);
-      data = parseJSON(await sendChat(messages, { temperature: 0.2, maxTokens: state.thinking === 'on' ? 8192 : 4096, thinking: state.thinking }));
+      data = parseJSON(await sendChat(messages, { temperature: 0.2, maxTokens: state.thinking === 'on' ? 16384 : 8192, thinking: state.thinking }));
     }
 
     let map = null;
@@ -499,6 +505,39 @@
     }
     if (!map) throw new Error('模型返回格式无法识别');
     return map;
+  }
+
+  // 批次失败（接口报错 / JSON 截断 / 超时）时把批次对半拆开重试，
+  // 避免一个坏批次把十几段正文一起丢掉。
+  async function translateBatchRobust(batch, depth = 0) {
+    try {
+      return await translateBatch(batch, state.context);
+    } catch (err) {
+      if (batch.length <= 1 || depth >= 3) throw err;
+      const mid = Math.ceil(batch.length / 2);
+      await sleep(250);
+      const [left, right] = await Promise.all([
+        translateBatchRobust(batch.slice(0, mid), depth + 1),
+        translateBatchRobust(batch.slice(mid), depth + 1)
+      ]);
+      return { ...left, ...right };
+    }
+  }
+
+  function translationText(map, block) {
+    const raw = map[String(block.id)] != null ? map[String(block.id)] : map[block.id];
+    return raw == null ? '' : String(raw).trim();
+  }
+
+  async function retryMissing(batch, map) {
+    const missing = batch.filter((block) => !translationText(map, block));
+    if (!missing.length) return;
+    try {
+      const extra = await translateBatchRobust(missing, 2);
+      Object.assign(map, extra);
+    } catch (err) {
+      console.warn('[语境翻译] 补翻失败：', err && err.message ? err.message : err);
+    }
   }
 
   /* ---------------- 渲染 ---------------- */
@@ -696,19 +735,20 @@
         return;
       }
       try {
-        const map = await translateBatch(batch, state.context);
+        const map = await translateBatchRobust(batch, 0);
+        await retryMissing(batch, map);
         if (state.abort) {
           batch.forEach((block) => block.el.classList.remove('ctx-pending'));
           return;
         }
         for (const block of batch) {
-          const raw = map[String(block.id)] != null ? map[String(block.id)] : map[block.id];
-          const text = raw == null ? '' : String(raw);
-          if (text.trim() && renderTranslation(block, text)) {
+          const text = translationText(map, block);
+          if (text && renderTranslation(block, text)) {
             state.done += 1;
           } else {
             block.el.classList.remove('ctx-pending');
             state.failed += 1;
+            console.warn('[语境翻译] 段落失败：', block.el.tagName, block.text.slice(0, 60));
           }
         }
       } catch (err) {
@@ -724,11 +764,18 @@
   }
 
   /* ---------------- 滚动继续翻译 ---------------- */
+  // 跟随翻译时的可见判定：除了当前视口，也允许补翻视口上方一屏内被快速滚动跳过的段落
+  function followCandidate(el) {
+    const rect = el.getBoundingClientRect();
+    if (!rect || (rect.width === 0 && rect.height === 0)) return false;
+    return rect.bottom >= -window.innerHeight && rect.top <= window.innerHeight + 250;
+  }
+
   function takeVisiblePending() {
     const visible = [];
     const rest = [];
     for (const block of state.pending) {
-      if (visibleBlock(block.el, 250)) visible.push(block);
+      if (followCandidate(block.el)) visible.push(block);
       else rest.push(block);
     }
     state.pending = rest;
@@ -742,12 +789,21 @@
     state.scrollHandler = () => {
       clearTimeout(state.scrollTimer);
       state.scrollTimer = setTimeout(() => {
+        if (state.running) {
+          // 翻译过程中滚动过：先记下来，等当前批次结束后立刻补翻
+          state.followAgain = true;
+          return;
+        }
         void followTick();
       }, 450);
     };
     state.clickHandler = () => {
       // 点击可能展开目录 / 切换内容，稍等布局稳定后补翻
       setTimeout(() => {
+        if (state.running) {
+          state.followAgain = true;
+          return;
+        }
         void followTick();
       }, 450);
     };
@@ -772,10 +828,15 @@
     clearTimeout(state.scrollTimer);
     state.scrollTimer = null;
     state.following = false;
+    state.followAgain = false;
   }
 
   async function followTick() {
-    if (!state.following || state.running || state.abort) return;
+    if (!state.following || state.abort) return;
+    if (state.running) {
+      state.followAgain = true;
+      return;
+    }
     const visible = takeVisiblePending();
     if (!visible.length) return;
     state.running = true;
@@ -785,11 +846,23 @@
       state.running = false;
     }
     if (state.abort) return;
+    if (state.followAgain) {
+      state.followAgain = false;
+      setTimeout(() => {
+        void followTick();
+      }, 80);
+    }
     if (state.pending.length) {
-      showHud(`已翻译 ${state.done} 段 · 滚动继续翻译`);
+      showHud(
+        `已翻译 ${state.done} 段${state.failed ? `，失败 ${state.failed} 段` : ''} · 滚动继续翻译`,
+        state.failed ? { error: true, autoHide: 6000 } : { autoHide: 2500 }
+      );
     } else {
       detachFollow();
-      showHud(`翻译完成：${state.done} 段${state.failed ? `，失败 ${state.failed} 段` : ''}`, { autoHide: 3000 });
+      showHud(`翻译完成：${state.done} 段${state.failed ? `，失败 ${state.failed} 段` : ''}`, {
+        autoHide: 4000,
+        error: state.failed > 0
+      });
     }
   }
 
@@ -889,7 +962,15 @@
 
     if (viewportMode && state.settings.follow && state.pending.length) {
       attachFollow();
-      showHud(`已翻译 ${state.done} 段 · 滚动继续翻译`);
+      // 首轮翻译期间用户可能已经滚动过：立刻补翻当前可见的待翻段落，
+      // 否则这些段落要等下一次滚动才会被翻，中间会留下大段未翻译正文。
+      await followTick();
+      if (state.following) {
+        showHud(
+          `已翻译 ${state.done} 段${state.failed ? `，失败 ${state.failed} 段` : ''} · 滚动继续翻译`,
+          state.failed ? { error: true, autoHide: 6000 } : { autoHide: 2500 }
+        );
+      }
     } else if (state.failed > 0) {
       detachFollow();
       showHud(`完成 ${state.done} 段，失败 ${state.failed} 段`, { error: true, autoHide: 7000 });

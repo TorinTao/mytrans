@@ -170,6 +170,9 @@ node test/title-offscreen-test.js
 # 滚动补翻 / 批次失败拆分重试
 node test/follow-gap-test.js
 
+# 图形保护：SVG / foreignObject 内的文字不能被翻译或改动
+node test/figure-safety-test.js
+
 # 生成弹窗/设置页/翻译中截图（输出到 test/，已被 gitignore）
 node test/popup-preview.js
 node test/options-preview.js
@@ -213,6 +216,7 @@ $env:CHROME_PATH = "C:\Program Files\Google\Chrome\Application\chrome.exe"
 | 增强站点没生效 | 检查域名是否精确（`arxiv.org` 会匹配子域名）；刷新页面后重试 |
 | 点击图标没自动翻译 | 确认设置里「论文站点点击图标即翻译」开启，且本页还没有译文 |
 | 中间有一大段没翻译 | 已修复：首轮翻译期间滚动、批次失败都会自动补翻并重试；更新扩展后刷新页面重翻 |
+| 论文里的图错位 / 文字重叠 | 图是原网站用 SVG + foreignObject 渲染的，插件只翻译图注、不会改动图形内部；可先用无扩展窗口打开同一页对比，或直接看 PDF |
 
 ## 已知限制
 
@@ -223,6 +227,7 @@ $env:CHROME_PATH = "C:\Program Files\Google\Chrome\Application\chrome.exe"
 - 目录译文在覆盖模式直接替换文字，双语模式追加在下方
 - 覆盖模式隐藏原文会改变页面高度，下方内容位置可能移动
 - 增强站点 / 思考模式更慢更贵（输出 token 约为快速模式的数倍）
+- 论文页里的 SVG（foreignObject）图由原网站渲染，插件只翻译图注、不会改动图形；图形本身显示异常时请用无扩展窗口或 PDF 对照
 
 ## 仓库说明
 

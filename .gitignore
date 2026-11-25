@@ -13,6 +13,7 @@ test/paper-real-test.html
 test/paper-new-source.html
 test/*.png
 test/*.json
+test/fixtures/
 
 # 系统 / 编辑器
 .DS_Store

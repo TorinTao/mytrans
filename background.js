@@ -128,6 +128,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     const started = Date.now();
     callChat([{ role: 'user', content: '请只回复两个字：可用' }], {
       jsonMode: false,
+      apiKey: msg.apiKey,
+      baseUrl: msg.baseUrl,
+      model: msg.model,
       maxTokens: 16,
       temperature: 0
     })

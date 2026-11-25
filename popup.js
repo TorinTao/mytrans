@@ -6,7 +6,6 @@ let tabUrl = '';
 let timer = null;
 let unavailable = false;
 let settings = { ...(typeof CTX_DEFAULTS !== 'undefined' ? CTX_DEFAULTS : {}) };
-const HINT_HTML = document.getElementById('hint').innerHTML;
 
 function normalizeSite(raw) {
   return String(raw || '')
@@ -104,12 +103,6 @@ async function performAction(message) {
   return resp;
 }
 
-function setBadge(text, kind) {
-  const el = $('badge');
-  el.textContent = text;
-  el.className = 'badge' + (kind ? ' ' + kind : '');
-}
-
 function setDot(kind) {
   const colors = { ok: 'var(--ok)', warn: 'var(--warn)', err: 'var(--err)', accent: 'var(--pink)' };
   $('dot').style.background = colors[kind] || colors.accent;
@@ -132,22 +125,6 @@ function renderSite() {
   btn.classList.toggle('active', enhanced);
 }
 
-function renderChips() {
-  const headMap = { follow: '同正文', replace: '覆盖', bilingual: '双语' };
-  const rangeMap = { viewport: '可视区', page: '整页' };
-  const enhanced = isEnhanced();
-  const mode = enhanced ? '增强' : settings.contextEnabled ? '语境' : '快速';
-  const rows = [
-    ['模式', mode, enhanced],
-    ['正文', settings.display === 'bilingual' ? '双语' : '覆盖'],
-    ['标题', headMap[settings.headingDisplay] || '同正文'],
-    ['范围', rangeMap[settings.range] || '可视区']
-  ];
-  $('chips').innerHTML = rows
-    .map(([k, v, accent]) => `<span class="chip${accent ? ' accent' : ''}">${k} <b>${v}</b></span>`)
-    .join('');
-}
-
 function setProgress(percent) {
   const wrap = $('progress-wrap');
   if (percent == null) {
@@ -160,23 +137,25 @@ function setProgress(percent) {
 
 function modeHint() {
   const enhanced = isEnhanced();
-  if (enhanced) return '增强站点：自动开启语境分析 + 思考模式，翻得更准，也更慢一点';
-  if (settings.contextEnabled) return '语境模式：翻译前先分析全文语境，术语和语气更统一';
-  return '快速模式：不分析语境、不开启思考，速度优先；可在设置或本页增强站点里按需开启';
+  if (enhanced) return '增强模式 · 用时与费用较高';
+  if (settings.contextEnabled) return '语境模式';
+  return '';
 }
 
 function render(status) {
   const main = $('btn-main');
   const toggle = $('btn-toggle');
   const retrans = $('btn-retranslate');
-  $('hint').innerHTML = HINT_HTML;
 
+  document.querySelector('.actions').hidden = unavailable;
+  document.querySelector('.site-row').hidden = unavailable;
+  document.querySelectorAll('.hide-row').forEach((row) => {
+    row.hidden = unavailable;
+  });
   if (unavailable) {
-    setBadge('不可用', 'err');
     setDot('err');
     $('status-text').textContent = '当前页面无法使用';
-    $('status-sub').textContent = 'chrome://、扩展商店、PDF 阅读器等页面不支持注入脚本，请打开普通网页后重试。';
-    $('hint').innerHTML = '打开普通网页后，再点扩展图标即可开始翻译';
+    $('status-sub').textContent = '请打开普通网页后重试。';
     setProgress(null);
     main.disabled = true;
     toggle.disabled = true;
@@ -189,7 +168,6 @@ function render(status) {
   const busy = status.running || status.following;
 
   if (status.running) {
-    setBadge('翻译中', 'warn');
     setDot('warn');
     $('status-text').textContent = `正在翻译 ${status.done + status.failed}/${status.total} 段`;
     $('status-sub').textContent = modeHint();
@@ -198,27 +176,24 @@ function render(status) {
     main.textContent = '停止';
     main.disabled = false;
   } else if (status.following) {
-    setBadge('已翻译', 'ok');
     setDot('ok');
     $('status-text').textContent = `已翻译 ${translated} 段`;
-    $('status-sub').textContent = `滚动页面会自动继续，剩余 ${pending} 段`;
+    $('status-sub').textContent = `滚动时自动继续`;
     setProgress((translated / Math.max(1, translated + pending)) * 100);
     main.textContent = '停止';
     main.disabled = false;
   } else if (translated > 0) {
-    setBadge(status.hidden ? '已隐藏' : '已完成', status.hidden ? '' : 'ok');
     setDot(status.hidden ? 'accent' : 'ok');
     $('status-text').textContent = status.hidden ? `译文已隐藏（${translated} 段）` : `翻译完成 ${translated} 段`;
     $('status-sub').textContent = status.hidden
-      ? '点「显示译文」恢复中文，或继续阅读并翻译新内容'
+      ? ''
       : pending > 0
-        ? `还有 ${pending} 段未翻译，可继续向下阅读或点「继续翻译」`
+        ? `还有 ${pending} 段未翻译`
         : modeHint();
     setProgress(null);
     main.textContent = pending > 0 && !status.hidden ? '继续翻译' : '翻译完成';
     main.disabled = pending === 0 || status.hidden;
   } else {
-    setBadge('就绪', '');
     setDot('accent');
     $('status-text').textContent = '准备翻译';
     $('status-sub').textContent = modeHint();
@@ -227,6 +202,11 @@ function render(status) {
     main.disabled = false;
   }
 
+  main.hidden = main.disabled;
+  toggle.hidden = translated === 0;
+  retrans.hidden = translated === 0 || busy;
+  main.classList.toggle('span2', translated === 0);
+  toggle.classList.toggle('span2', main.hidden);
   toggle.disabled = translated === 0;
   toggle.textContent = status.hidden ? '显示译文' : '隐藏译文';
   retrans.disabled = translated === 0 || busy;
@@ -253,7 +233,10 @@ function effectiveMode() {
 function syncHideSwitch() {
   const hide = settings.display !== 'bilingual';
   $('hide-original').checked = hide;
-  $('hide-hint').textContent = hide ? '译文替换原文' : '原文 + 译文对照';
+}
+
+function syncExplainSwitch() {
+  $('explain-toggle').checked = settings.explainEnabled !== false;
 }
 
 // 快速模式默认隐藏原文；语境 / 增强模式默认不隐藏（用户手动改过则不再自动改）
@@ -289,13 +272,29 @@ async function init() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   tabId = tab ? tab.id : null;
   tabUrl = (tab && tab.url) || '';
+  const pdfTab = /^https?:\/\//i.test(tabUrl) && (/\.pdf(?:[?#]|$)/i.test(tabUrl) || /^https?:\/\/(?:www\.)?arxiv\.org\/(?:pdf|abs|html)\//i.test(tabUrl));
+  if (pdfTab) $('open-pdf').href = 'pdf.html?src=' + encodeURIComponent(tabUrl);
+  if (/\.pdf(?:[?#]|$)/i.test(tabUrl) || /^https?:\/\/(?:www\.)?arxiv\.org\/pdf\//i.test(tabUrl)) {
+    $('status-text').textContent = 'PDF 阅读';
+    $('status-sub').textContent = '左侧原文，右侧翻译与小结';
+    document.querySelector('.site-row').hidden = true;
+    document.querySelectorAll('.hide-row').forEach((row) => {
+      row.hidden = true;
+    });
+    for (const id of ['btn-main', 'btn-toggle', 'btn-retranslate']) $(id).hidden = true;
+    const link = $('open-pdf');
+    link.textContent = '打开 PDF 翻译';
+    link.className = 'pdf-open span2';
+    document.querySelector('.actions').append(link);
+    return;
+  }
 
   settings = await new Promise((resolve) => chrome.storage.local.get(CTX_DEFAULTS, resolve));
   migrateSettings();
   applyDisplayDefault();
-  renderChips();
   renderSite();
   syncHideSwitch();
+  syncExplainSwitch();
   $('key-tip').textContent = settings.apiKey ? '' : '未配置 API Key';
 
   await refresh();
@@ -348,7 +347,6 @@ $('btn-enhanced').addEventListener('click', () => {
     /* 忽略 */
   }
   renderSite();
-  renderChips();
   // 让下一次「翻译」立即生效
   if (!unavailable) refresh();
 });
@@ -361,8 +359,21 @@ $('hide-original').addEventListener('change', (e) => {
   } catch (err) {
     /* 忽略 */
   }
-  renderChips();
   syncHideSwitch();
+});
+
+$('explain-toggle').addEventListener('change', (e) => {
+  const enabled = e.target.checked;
+  settings.explainEnabled = enabled;
+  try {
+    chrome.storage.local.set({ explainEnabled: enabled });
+  } catch (err) {
+    /* 忽略 */
+  }
+  if (!unavailable) {
+    void performAction({ type: enabled ? 'explain' : 'clearExplain' });
+    setTimeout(refresh, 250);
+  }
 });
 
 window.addEventListener('unload', () => {

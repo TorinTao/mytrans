@@ -54,6 +54,10 @@
         onMessage: { addListener: function () {} },
         sendMessage: function (msg, cb) {
           if (!msg || msg.type !== 'chat') return;
+          if (msg.purpose === 'explain') {
+            setTimeout(function () { cb({ ok: true, content: '{"concepts":[]}' }); }, 3);
+            return;
+          }
           window.__FOLLOW_STATS__.chat += 1;
           var user = msg.messages[msg.messages.length - 1].content;
           if (user.indexOf('"blocks"') < 0) {

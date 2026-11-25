@@ -148,6 +148,135 @@ html.ctx-trans-hidden .ctx-trans {
   border-left-color: #ef4444;
 }
 
+/* ---------- 概念解释（中译中） ---------- */
+.ctx-explain-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border: 1px solid #f3c6dd;
+  border-radius: 999px;
+  background: #fff5fa;
+  color: #be185d;
+  font: 600 11px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  white-space: nowrap;
+  vertical-align: baseline;
+  cursor: pointer;
+  user-select: none;
+  box-shadow: 0 1px 3px rgba(236, 72, 153, 0.12);
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+.ctx-explain-badge:hover,
+.ctx-explain-badge-active {
+  background: #fce7f3;
+  transform: translateY(-1px);
+}
+.ctx-explain-badge:focus-visible {
+  outline: 2px solid #ec4899;
+  outline-offset: 2px;
+}
+
+.ctx-explain-card {
+  position: fixed;
+  z-index: 2147483646;
+  box-sizing: border-box;
+  background: #fff;
+  color: #2b2a33;
+  border: 1px solid #f5d9e7;
+  border-radius: 16px;
+  box-shadow: 0 12px 36px rgba(236, 72, 153, 0.16), 0 2px 6px rgba(43, 42, 51, 0.05);
+  padding: 16px 18px 12px;
+  font: 13px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  max-height: 64vh;
+  overflow: auto;
+  animation: ctx-explain-in 0.16s ease-out;
+}
+@keyframes ctx-explain-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+.ctx-explain-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #fbe3ef;
+}
+.ctx-explain-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  color: #be185d;
+}
+.ctx-explain-close {
+  border: 0;
+  background: transparent;
+  color: #b09aab;
+  font-size: 18px;
+  line-height: 1;
+  padding: 0 4px;
+  cursor: pointer;
+}
+.ctx-explain-close:hover { color: #db2777; }
+.ctx-explain-item + .ctx-explain-item {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed #fbe3ef;
+}
+.ctx-explain-term {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+.ctx-explain-term-text {
+  font-size: 14px;
+  font-weight: 700;
+  color: #2b2a33;
+  overflow-wrap: anywhere;
+}
+.ctx-explain-kind {
+  font-size: 10px;
+  font-weight: 600;
+  color: #be185d;
+  background: #fce7f3;
+  border-radius: 999px;
+  padding: 1px 7px;
+}
+.ctx-explain-short {
+  margin: 0 0 5px;
+  color: #db2777;
+  font-weight: 600;
+  font-size: 12px;
+}
+.ctx-explain-detail {
+  margin: 0;
+  color: #46404a;
+  font-size: 12.5px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ctx-explain-example {
+  margin: 6px 0 0;
+  padding-left: 8px;
+  border-left: 2px solid #f9a8d4;
+  color: #8b7f8c;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.ctx-explain-foot {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid #fbe3ef;
+  text-align: right;
+  color: #c3b3c1;
+  font-size: 10px;
+}
+
 /* ---------- 划词翻译 ---------- */
 .ctx-sel-btn {
   position: fixed;
@@ -173,9 +302,9 @@ html.ctx-trans-hidden .ctx-trans {
   background: #fff;
   color: #2b2a33;
   border: 1px solid #f5d9e7;
-  border-radius: 12px;
-  box-shadow: 0 12px 32px rgba(236, 72, 153, 0.2);
-  padding: 10px 12px 8px;
+  border-radius: 16px;
+  box-shadow: 0 8px 32px rgba(236, 72, 153, 0.12), 0 2px 6px rgba(43, 42, 51, 0.04);
+  padding: 16px;
   font: 13px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
   max-height: 60vh;
   overflow: auto;
@@ -184,7 +313,7 @@ html.ctx-trans-hidden .ctx-trans {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 6px;
+  margin-bottom: 12px;
 }
 .ctx-sel-title {
   font-size: 10.5px;
@@ -235,3 +364,14 @@ html.ctx-trans-hidden .ctx-trans {
   cursor: pointer;
 }
 .ctx-sel-copy:hover { background: #fce7f3; }
+
+.ctx-sel-close:focus-visible,
+.ctx-sel-copy:focus-visible {
+  outline: 2px solid #ec4899;
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ctx-trans, .ctx-pending { animation: none; }
+  #ctx-hud { transition: none; }
+}

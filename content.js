@@ -33,7 +33,8 @@
     display: 'replace', // 正文：replace 覆盖原文（默认） | bilingual 双语对照
     headingDisplay: 'follow', // 标题：follow 同正文 | replace 覆盖原文 | bilingual 双语对照
     animation: true, // 翻译中的段落高亮动画
-    selectionTranslate: true // 划词翻译
+    selectionTranslate: true, // 划词翻译
+    explainEnabled: true // 概念解释（中译中）：自动标出难懂术语，点 💡 查看通俗解释
   };
 
   const MATH_SELECTOR = [
@@ -94,7 +95,11 @@
     scrollHandler: null,
     clickHandler: null,
     scrollTimer: null,
-    followAgain: false
+    followAgain: false,
+    explainQueue: [],
+    explaining: false,
+    explainGen: 0,
+    explainCount: 0
   };
 
   let hudEl = null;
@@ -693,6 +698,7 @@
 
   function removeTranslations() {
     detachFollow();
+    clearExplain();
     document.querySelectorAll('.ctx-trans').forEach((node) => node.remove());
     document.querySelectorAll('[data-ctx-done="1"]').forEach((el) => {
       delete el.dataset.ctxDone;
@@ -709,6 +715,373 @@
     state.context = null;
   }
 
+  /* ---------------- 概念解释（中译中） ---------------- */
+  // 翻译完成后额外请求一次：让模型找出译文里难懂的概念，生成一张小卡片。
+  // 只有点段落末尾的 💡 浮标才展开，避免打断阅读。
+  const EXPLAIN_MAX_BLOCKS = 20;
+  const EXPLAIN_MAX_PER_BLOCK = 2;
+  const EXPLAIN_CHUNK_BLOCKS = 4;
+  const EXPLAIN_CHUNK_CHARS = 2200;
+
+  let explainCard = null;
+  let explainBadgeActive = null;
+
+  function translationHost(el) {
+    if (!el) return null;
+    const next = el.nextElementSibling;
+    if (next && next.classList.contains('ctx-trans')) return next;
+    const inner = el.querySelector(':scope > .ctx-trans');
+    if (inner) return inner;
+    return null;
+  }
+
+  function closeExplainCard() {
+    if (explainCard) {
+      explainCard.remove();
+      explainCard = null;
+    }
+    if (explainBadgeActive) {
+      explainBadgeActive.classList.remove('ctx-explain-badge-active');
+      explainBadgeActive = null;
+    }
+  }
+
+  function positionExplainCard(card, rect) {
+    const margin = 12;
+    const width = Math.min(390, window.innerWidth - margin * 2);
+    card.style.width = width + 'px';
+    let left = Math.min(Math.max(rect.left, margin), Math.max(margin, window.innerWidth - width - margin));
+    let top = rect.bottom + 8;
+    card.style.left = left + 'px';
+    card.style.top = top + 'px';
+    const height = card.offsetHeight;
+    if (top + height > window.innerHeight - margin) {
+      const above = rect.top - height - 8;
+      top = above >= margin ? above : Math.max(margin, window.innerHeight - height - margin);
+      card.style.top = top + 'px';
+    }
+  }
+
+  function appendExplainItem(list, concept) {
+    const item = document.createElement('div');
+    item.className = 'ctx-explain-item';
+
+    const termRow = document.createElement('div');
+    termRow.className = 'ctx-explain-term';
+    const term = document.createElement('span');
+    term.className = 'ctx-explain-term-text';
+    term.textContent = concept.term;
+    termRow.appendChild(term);
+    if (concept.kind) {
+      const kind = document.createElement('span');
+      kind.className = 'ctx-explain-kind';
+      kind.textContent = concept.kind;
+      termRow.appendChild(kind);
+    }
+    item.appendChild(termRow);
+
+    if (concept.short) {
+      const short = document.createElement('p');
+      short.className = 'ctx-explain-short';
+      short.textContent = concept.short;
+      item.appendChild(short);
+    }
+    const detail = document.createElement('p');
+    detail.className = 'ctx-explain-detail';
+    detail.textContent = concept.explanation;
+    item.appendChild(detail);
+    if (concept.example) {
+      const example = document.createElement('p');
+      example.className = 'ctx-explain-example';
+      example.textContent = '例：' + concept.example;
+      item.appendChild(example);
+    }
+    list.appendChild(item);
+  }
+
+  function openExplainCard(badge, concepts) {
+    closeExplainCard();
+    const card = document.createElement('div');
+    card.className = 'ctx-ui ctx-explain-card';
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-label', '概念解释');
+
+    const head = document.createElement('div');
+    head.className = 'ctx-explain-head';
+    const title = document.createElement('span');
+    title.className = 'ctx-explain-title';
+    title.textContent = '概念解释 · ' + concepts.length;
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'ctx-explain-close';
+    close.setAttribute('aria-label', '关闭');
+    close.textContent = '×';
+    close.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      closeExplainCard();
+    });
+    head.appendChild(title);
+    head.appendChild(close);
+    card.appendChild(head);
+
+    const list = document.createElement('div');
+    list.className = 'ctx-explain-list';
+    concepts.forEach((concept) => appendExplainItem(list, concept));
+    card.appendChild(list);
+
+    const foot = document.createElement('div');
+    foot.className = 'ctx-explain-foot';
+    foot.textContent = 'AI 通俗解释，仅供参考';
+    card.appendChild(foot);
+
+    card.addEventListener('mousedown', (e) => e.stopPropagation());
+    (document.body || document.documentElement).appendChild(card);
+    explainCard = card;
+    explainBadgeActive = badge;
+    badge.classList.add('ctx-explain-badge-active');
+    positionExplainCard(card, badge.getBoundingClientRect());
+  }
+
+  function attachExplainBadge(block, concepts) {
+    const host = translationHost(block.el);
+    if (!host || !host.isConnected || !concepts.length) return;
+    const old = host.querySelector('.ctx-explain-badge');
+    if (old) old.remove();
+    const badge = document.createElement('button');
+    badge.type = 'button';
+    badge.className = 'ctx-explain-badge ctx-ui';
+    badge.title = '查看通俗解释';
+    badge.textContent = '💡 ' + concepts.length;
+    badge.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    badge.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openExplainCard(badge, concepts);
+    });
+    host.appendChild(badge);
+    block.el.dataset.ctxExplained = '1';
+    delete block.el.dataset.ctxExplainQueued;
+  }
+
+  function explainTextField(value, max) {
+    return typeof value === 'string' ? value.trim().slice(0, max) : '';
+  }
+
+  // 把模型返回的概念按段落分组；过滤空字段、每段最多 2 个、去重
+  function sanitizeConcepts(data, chunk) {
+    const list =
+      data && Array.isArray(data.concepts)
+        ? data.concepts
+        : data && Array.isArray(data.explanations)
+          ? data.explanations
+          : [];
+    const byId = new Map(chunk.map((item, index) => [String(index + 1), item]));
+    const groups = new Map();
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      const block = byId.get(String(item.id));
+      if (!block) continue;
+      const term = explainTextField(item.term, 80);
+      const explanation = explainTextField(item.explanation || item.detail || '', 600);
+      if (!term || explanation.length < 15) continue;
+      let group = groups.get(block.el);
+      if (!group) {
+        group = { block, concepts: [], terms: new Set() };
+        groups.set(block.el, group);
+      }
+      if (group.concepts.length >= EXPLAIN_MAX_PER_BLOCK) continue;
+      const key = term.toLowerCase();
+      if (group.terms.has(key)) continue;
+      group.terms.add(key);
+      group.concepts.push({
+        term,
+        kind: explainTextField(item.kind, 12) || '概念',
+        short: explainTextField(item.short || item.gloss || '', 120),
+        explanation,
+        example: explainTextField(item.example, 200)
+      });
+    }
+    return Array.from(groups.values());
+  }
+
+  async function explainChunk(chunk, gen) {
+    const payload = { blocks: chunk.map((item, index) => ({ id: index + 1, text: item.text })) };
+    const title = (document.title || '').trim();
+    const ctx = state.context || {};
+    const topic = [ctx.topic, ctx.domain].filter(Boolean).join(' · ');
+    const lines = [
+      '你是耐心的论文讲解助手，专门做「中译中」：把译文里难懂的概念用通俗中文讲清楚。',
+      '读者有基本理工科背景，但不熟悉这篇论文的细分领域。',
+      '要求：',
+      '1. 只挑真正影响理解的术语、缩写、特定表达或概念，每段最多 2 个；日常词（模型、训练、数据、方法、结果）不要解释。',
+      '2. term 必须是段落中原文出现的词或短语，保持原样（英文术语保留英文）。',
+      '3. short 用一句话给直觉，30 字以内。',
+      '4. explanation 用 60~180 字说明：它是什么、为什么重要/怎么用；不要用术语解释术语，尽量打比方、举生活化例子。',
+      '5. example 可选，一个具体例子或场景，60 字以内。',
+      '6. 没有需要解释的内容就返回空数组。',
+      '只输出 JSON：{"concepts":[{"id":1,"term":"","kind":"术语|缩写|概念|表达","short":"","explanation":"","example":""}]}',
+      'id 必须与输入 blocks 的 id 对应。'
+    ];
+    if (title) lines.push('文章标题：' + title);
+    if (topic) lines.push('文章主题：' + topic);
+    const content = await sendChat(
+      [
+        { role: 'system', content: lines.join('\n') },
+        { role: 'user', content: JSON.stringify(payload) }
+      ],
+      { purpose: 'explain', temperature: 0.3, maxTokens: 3000, jsonMode: true, thinking: 'off' }
+    );
+    if (gen !== state.explainGen) return;
+    const groups = sanitizeConcepts(parseJSON(content), chunk);
+    for (const group of groups) {
+      if (gen !== state.explainGen) return;
+      attachExplainBadge(group.block, group.concepts);
+    }
+  }
+
+  async function explainChunkRobust(chunk, gen, depth = 0) {
+    try {
+      await explainChunk(chunk, gen);
+    } catch (err) {
+      if (chunk.length > 1 && depth < 2) {
+        const mid = Math.ceil(chunk.length / 2);
+        await explainChunkRobust(chunk.slice(0, mid), gen, depth + 1);
+        await explainChunkRobust(chunk.slice(mid), gen, depth + 1);
+        return;
+      }
+      throw err;
+    }
+  }
+
+  function enqueueExplain(candidates) {
+    if (!candidates.length) return;
+    state.explainQueue.push(...candidates);
+    void runExplainQueue();
+  }
+
+  // 串行执行解释请求，避免和翻译请求抢并发
+  async function runExplainQueue() {
+    if (state.explaining) return;
+    state.explaining = true;
+    const gen = state.explainGen;
+    try {
+      while (state.explainQueue.length && gen === state.explainGen && !state.abort) {
+        const chunk = [];
+        let chars = 0;
+        while (state.explainQueue.length && chunk.length < EXPLAIN_CHUNK_BLOCKS) {
+          const next = state.explainQueue[0];
+          if (chunk.length && chars + next.text.length > EXPLAIN_CHUNK_CHARS) break;
+          chunk.push(state.explainQueue.shift());
+          chars += next.text.length;
+        }
+        if (!chunk.length) break;
+        try {
+          await explainChunkRobust(chunk, gen);
+          state.explainCount += chunk.length;
+        } catch (err) {
+          chunk.forEach((item) => {
+            delete item.el.dataset.ctxExplainQueued;
+          });
+          console.warn('[语境翻译] 概念解释失败：', err && err.message ? err.message : err);
+        }
+        if (state.explainCount >= EXPLAIN_MAX_BLOCKS) {
+          state.explainQueue = [];
+          break;
+        }
+      }
+    } finally {
+      state.explaining = false;
+      if (state.explainQueue.length) void runExplainQueue();
+    }
+  }
+
+  function maybeExplain(blocks) {
+    if (state.settings.explainEnabled === false) return;
+    if (state.explainCount + state.explainQueue.length >= EXPLAIN_MAX_BLOCKS) return;
+    const candidates = [];
+    for (const block of blocks) {
+      if (!block || !block.el || !block.el.isConnected || block.toc) continue;
+      if (/^H[1-6]$/.test(block.el.tagName)) continue;
+      if (block.el.dataset.ctxExplained === '1' || block.el.dataset.ctxExplainQueued === '1') continue;
+      const host = translationHost(block.el);
+      if (!host) continue;
+      const text = normalizeText(host);
+      if (text.length < 30 || text.length > 1500 || !meaningful(text)) continue;
+      block.el.dataset.ctxExplainQueued = '1';
+      candidates.push({ el: block.el, host, text });
+      if (candidates.length >= 6) break;
+    }
+    enqueueExplain(candidates);
+  }
+
+  // 手动打开概念解释（例如翻译完成后才打开开关）：扫描页面上已有的译文
+  function explainTranslated() {
+    const candidates = [];
+    state.explainCount = 0;
+    document.querySelectorAll('[data-ctx-done="1"]').forEach((el) => {
+      if (candidates.length >= 12) return;
+      if (el.closest('.ctx-ui')) return;
+      if (/^H[1-6]$/.test(el.tagName)) return;
+      if (el.dataset.ctxExplained === '1' || el.dataset.ctxExplainQueued === '1') return;
+      const host = translationHost(el);
+      if (!host) return;
+      const text = normalizeText(host);
+      if (text.length < 30 || text.length > 1500 || !meaningful(text)) return;
+      el.dataset.ctxExplainQueued = '1';
+      candidates.push({ el, host, text });
+    });
+    enqueueExplain(candidates);
+    return { ok: true, queued: candidates.length };
+  }
+
+  function clearExplain() {
+    state.explainGen += 1;
+    state.explainQueue = [];
+    state.explaining = false;
+    state.explainCount = 0;
+    closeExplainCard();
+    document.querySelectorAll('.ctx-explain-badge').forEach((node) => node.remove());
+    document.querySelectorAll('.ctx-explain-card').forEach((node) => node.remove());
+    document.querySelectorAll('[data-ctx-explained]').forEach((el) => {
+      delete el.dataset.ctxExplained;
+    });
+    document.querySelectorAll('[data-ctx-explain-queued]').forEach((el) => {
+      delete el.dataset.ctxExplainQueued;
+    });
+  }
+
+  // 点卡片或浮标以外的地方、按 Esc、页面滚动时关闭卡片
+  document.addEventListener(
+    'mousedown',
+    (e) => {
+      if (!explainCard) return;
+      const target = e.target;
+      if (target && target.closest && target.closest('.ctx-explain-card, .ctx-explain-badge')) return;
+      closeExplainCard();
+    },
+    true
+  );
+
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'Escape' && explainCard) closeExplainCard();
+    },
+    true
+  );
+
+  window.addEventListener(
+    'scroll',
+    () => {
+      if (explainCard) closeExplainCard();
+    },
+    { passive: true }
+  );
+
   async function runPool(tasks, concurrency) {
     let next = 0;
     const workers = new Array(Math.min(concurrency, tasks.length)).fill(0).map(async () => {
@@ -724,12 +1097,15 @@
 
   async function translateBlocks(blocks) {
     if (!blocks.length) return;
+    // 每轮翻译（首屏 / 滚动补翻）重新给概念解释留出额度
+    state.explainCount = 0;
     state.total += blocks.length;
     if (state.settings.animation !== false) {
       blocks.forEach((block) => block.el.classList.add('ctx-pending'));
     }
     const batches = makeBatches(blocks);
     const tasks = batches.map((batch) => async () => {
+      const rendered = [];
       if (state.abort) {
         batch.forEach((block) => block.el.classList.remove('ctx-pending'));
         return;
@@ -745,12 +1121,15 @@
           const text = translationText(map, block);
           if (text && renderTranslation(block, text)) {
             state.done += 1;
+            rendered.push(block);
           } else {
             block.el.classList.remove('ctx-pending');
             state.failed += 1;
             console.warn('[语境翻译] 段落失败：', block.el.tagName, block.text.slice(0, 60));
           }
         }
+        // 概念解释单独排队请求，不阻塞翻译进度
+        if (rendered.length) maybeExplain(rendered);
       } catch (err) {
         batch.forEach((block) => block.el.classList.remove('ctx-pending'));
         state.failed += batch.length;
@@ -1007,6 +1386,8 @@
   function stopTranslate() {
     state.abort = true;
     state.following = false;
+    state.explainGen += 1;
+    state.explainQueue = [];
     detachFollow();
     clearPending();
     showHud('已停止翻译', { autoHide: 2500 });
@@ -1022,6 +1403,7 @@
       done: state.done,
       failed: state.failed,
       translated: document.querySelectorAll('.ctx-trans').length,
+      explained: document.querySelectorAll('.ctx-explain-badge').length,
       hidden: document.documentElement.classList.contains('ctx-trans-hidden'),
       pending: state.pending.length,
       enhanced: state.enhanced,
@@ -1282,6 +1664,15 @@
         sendResponse(stopTranslate());
         return false;
       }
+      if (type === 'explain') {
+        sendResponse(explainTranslated());
+        return false;
+      }
+      if (type === 'clearExplain') {
+        clearExplain();
+        sendResponse({ ok: true });
+        return false;
+      }
       if (type === 'getStatus') {
         sendResponse(getStatus());
         return false;
@@ -1318,6 +1709,14 @@
       if (changes.selectionTranslate) {
         state.settings.selectionTranslate = changes.selectionTranslate.newValue !== false;
       }
+      if (changes.explainEnabled) {
+        state.settings.explainEnabled = changes.explainEnabled.newValue !== false;
+        if (state.settings.explainEnabled) {
+          explainTranslated();
+        } else {
+          clearExplain();
+        }
+      }
     });
   }
 
@@ -1328,6 +1727,8 @@
     getStatus,
     extractBlocks,
     removeTranslations,
+    explainTranslated,
+    clearExplain,
     // 供测试/调试使用
     parseJSON,
     makeBatches,

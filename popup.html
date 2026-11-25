@@ -2,226 +2,18 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <style>
-    :root {
-      color-scheme: light;
-      --bg: #fff9fc;
-      --panel: #ffffff;
-      --line: #f5d9e7;
-      --line-strong: #eec2d8;
-      --text: #2b2a33;
-      --muted: #8b7f8c;
-      --pink: #ec4899;
-      --pink-strong: #db2777;
-      --pink-soft: #fce7f3;
-      --ok: #10b981;
-      --warn: #d97706;
-      --err: #ef4444;
-    }
-    * { box-sizing: border-box; }
-    body {
-      width: 324px;
-      margin: 0;
-      padding: 14px;
-      background: radial-gradient(130% 80% at 0% 0%, #ffeef6 0%, #fff9fc 55%);
-      color: var(--text);
-      font: 13px/1.55 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
-    }
-    header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
-    .logo {
-      width: 32px; height: 32px; flex: none;
-      border-radius: 9px;
-      overflow: hidden;
-      box-shadow: 0 4px 14px rgba(236, 72, 153, 0.28);
-    }
-    .logo img { width: 100%; height: 100%; display: block; }
-    .title { flex: 1; min-width: 0; }
-    .title h1 { margin: 0; font-size: 14px; font-weight: 700; letter-spacing: 0.3px; }
-    .title p { margin: 1px 0 0; font-size: 10.5px; color: var(--muted); }
-    .badge {
-      font-size: 10.5px; padding: 2px 8px; border-radius: 999px; white-space: nowrap;
-      background: var(--pink-soft); color: #be185d;
-      border: 1px solid var(--line-strong); font-weight: 600;
-    }
-    .badge.ok { color: #047857; background: #ecfdf5; border-color: #a7f3d0; }
-    .badge.warn { color: #b45309; background: #fffbeb; border-color: #fde68a; }
-    .badge.err { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
-
-    .card {
-      background: var(--panel);
-      border: 1px solid var(--line);
-      border-radius: 12px;
-      padding: 11px 12px;
-      margin-bottom: 10px;
-      box-shadow: 0 1px 2px rgba(236, 72, 153, 0.05);
-    }
-    .status-line { display: flex; gap: 8px; align-items: flex-start; }
-    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--pink); margin-top: 5px; flex: none; }
-    .status-text { flex: 1; font-size: 12.5px; color: #3b3643; font-weight: 600; }
-    .status-sub { margin: 5px 0 0; font-size: 11px; color: var(--muted); }
-    .progress { height: 4px; border-radius: 2px; background: #fdeaf4; margin-top: 9px; overflow: hidden; }
-    .progress > i {
-      display: block; height: 100%; width: 0;
-      background: linear-gradient(90deg, #f472b6, #ec4899);
-      border-radius: 2px;
-      transition: width 0.3s ease;
-    }
-
-    .site-row {
-      display: flex; align-items: center; gap: 8px;
-      margin-bottom: 10px;
-      padding: 8px 10px;
-      border: 1px dashed var(--line-strong);
-      border-radius: 10px;
-      background: #fffafd;
-    }
-    .site-label { font-size: 10.5px; color: var(--muted); flex: none; }
-    .site-host {
-      flex: 1; min-width: 0;
-      font-size: 11.5px; color: #5b4a5a;
-      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    }
-    .mini {
-      height: 26px; padding: 0 10px;
-      border-radius: 999px;
-      border: 1px solid var(--line-strong);
-      background: #fff;
-      color: #be185d;
-      font-size: 11px;
-      cursor: pointer;
-      white-space: nowrap;
-      transition: background 0.15s, color 0.15s, border-color 0.15s;
-    }
-    .mini:hover { background: var(--pink-soft); }
-    .mini.active {
-      background: linear-gradient(135deg, #f472b6, #ec4899);
-      border-color: transparent;
-      color: #fff;
-      font-weight: 600;
-    }
-    .mini:disabled { opacity: 0.45; cursor: default; }
-
-    .hide-row {
-      display: flex; align-items: center; gap: 8px;
-      margin-bottom: 10px;
-      padding: 8px 10px;
-      border: 1px solid var(--line);
-      border-radius: 10px;
-      background: #fff;
-      cursor: pointer;
-      user-select: none;
-    }
-    .hide-label { font-size: 12px; font-weight: 600; color: #3b3643; flex: none; }
-    .hide-hint { flex: 1; min-width: 0; font-size: 10.5px; color: var(--muted); text-align: right; }
-    .switch {
-      appearance: none;
-      -webkit-appearance: none;
-      flex: none;
-      width: 34px; height: 20px;
-      border-radius: 999px;
-      background: #f1e3ec;
-      border: 1px solid var(--line-strong);
-      position: relative;
-      cursor: pointer;
-      transition: background 0.18s, border-color 0.18s;
-      margin: 0;
-    }
-    .switch::after {
-      content: '';
-      position: absolute;
-      left: 2px; top: 2px;
-      width: 14px; height: 14px;
-      border-radius: 50%;
-      background: #c9a9bc;
-      transition: transform 0.18s, background 0.18s;
-    }
-    .switch:checked {
-      background: linear-gradient(135deg, #f472b6, #ec4899);
-      border-color: transparent;
-    }
-    .switch:checked::after { transform: translateX(14px); background: #fff; }
-
-    .actions { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
-    button {
-      height: 36px; padding: 0 14px;
-      border-radius: 9px;
-      border: 1px solid var(--line-strong);
-      background: #fff;
-      color: var(--text);
-      font-size: 12.5px;
-      cursor: pointer;
-      transition: background 0.15s, border-color 0.15s, transform 0.1s;
-      white-space: nowrap;
-    }
-    button:hover:not(:disabled) { background: #fff0f7; }
-    button:active:not(:disabled) { transform: translateY(1px); }
-    button:disabled { opacity: 0.45; cursor: default; }
-    button.primary {
-      background: linear-gradient(135deg, #f472b6, #ec4899);
-      border-color: transparent;
-      color: #fff;
-      font-weight: 700;
-      box-shadow: 0 3px 12px rgba(236, 72, 153, 0.25);
-    }
-    button.primary:hover:not(:disabled) { filter: brightness(1.04); }
-    button.primary:disabled {
-      background: #fff;
-      border-color: var(--line-strong);
-      box-shadow: none;
-      color: var(--muted);
-      opacity: 0.6;
-    }
-    button.ghost { background: transparent; }
-    .span2 { grid-column: 1 / -1; }
-
-    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
-    .chip {
-      font-size: 10.5px; color: #7c6b7d;
-      background: #fff;
-      border: 1px solid var(--line);
-      padding: 3px 8px;
-      border-radius: 999px;
-      white-space: nowrap;
-    }
-    .chip b { color: #4a3d4a; font-weight: 700; }
-    .chip.accent { background: var(--pink-soft); border-color: var(--line-strong); color: #be185d; }
-    .chip.accent b { color: #be185d; }
-
-    .hint { margin: 10px 0 0; font-size: 10.5px; color: #a394a4; line-height: 1.5; }
-    kbd {
-      font: 10px/1 ui-monospace, SFMono-Regular, Consolas, monospace;
-      padding: 1px 4px;
-      border: 1px solid var(--line-strong);
-      border-bottom-width: 2px;
-      border-radius: 4px;
-      background: #fff;
-      color: #7c6b7d;
-    }
-
-    footer {
-      display: flex; align-items: center; justify-content: space-between;
-      margin-top: 12px; padding-top: 10px;
-      border-top: 1px solid var(--line);
-    }
-    .meta { font-size: 10.5px; color: #a394a4; }
-    .settings {
-      color: #db2777; font-size: 12px; text-decoration: none; font-weight: 600;
-      display: inline-flex; align-items: center; gap: 4px;
-    }
-    .settings:hover { color: #9d174d; }
-  </style>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="ui.css" />
 </head>
-<body>
+<body class="popup">
   <header>
-    <div class="logo"><img src="icons/128.png" alt="" /></div>
+    <div class="logo"><img src="icons/logo.svg" alt="" /></div>
     <div class="title">
       <h1>语境翻译</h1>
-      <p>Context Translate</p>
     </div>
-    <span id="badge" class="badge">…</span>
   </header>
 
-  <section class="card">
+  <section class="card" aria-live="polite">
     <div class="status-line">
       <span id="dot" class="dot"></span>
       <div class="status-text" id="status-text">正在读取页面…</div>
@@ -231,15 +23,19 @@
   </section>
 
   <div class="site-row">
-    <span class="site-label">本站</span>
     <span class="site-host" id="site-host">—</span>
     <button id="btn-enhanced" class="mini" type="button" disabled>加入增强</button>
   </div>
 
   <label class="hide-row">
     <span class="hide-label">隐藏原文</span>
-    <span class="hide-hint" id="hide-hint">快速模式默认隐藏</span>
     <input id="hide-original" class="switch" type="checkbox" />
+  </label>
+
+  <label class="hide-row" title="翻译后自动标出难懂的概念和术语，点段落末尾的 💡 看通俗解释">
+    <span class="hide-label">概念解释</span>
+    <span class="hide-hint">点 💡 看解释</span>
+    <input id="explain-toggle" class="switch" type="checkbox" />
   </label>
 
   <div class="actions">
@@ -248,14 +44,9 @@
     <button id="btn-retranslate" class="ghost span2" disabled>重新翻译</button>
   </div>
 
-  <div class="chips" id="chips"></div>
-
-  <p class="hint" id="hint">
-    <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> 启动 · <kbd>F</kbd> 快速 · <kbd>P</kbd> 精确 · <kbd>T</kbd> 开关译文
-  </p>
-
   <footer>
     <span class="meta" id="key-tip"></span>
+    <a class="settings" id="open-pdf" href="pdf.html" target="_blank">PDF 翻译</a>
     <a class="settings" href="options.html" target="_blank">⚙ 设置</a>
   </footer>
 

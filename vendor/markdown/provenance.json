@@ -1,0 +1,14 @@
+[
+  {
+    "name": "marked",
+    "version": "18.2.0",
+    "url": "https://registry.npmjs.org/marked/-/marked-18.2.0.tgz",
+    "archive_sha256": "f8f191f70f642128653254bf4b511e7fd7d77962b4c2a186d5f192e47f93d800"
+  },
+  {
+    "name": "dompurify",
+    "version": "3.4.17",
+    "url": "https://registry.npmjs.org/dompurify/-/dompurify-3.4.17.tgz",
+    "archive_sha256": "056cbdae276897208b88c21d1d779adfa09ad7be488a2f510a28e900d3bbffe7"
+  }
+]

@@ -1,0 +1,76 @@
+const assert=require('node:assert/strict');
+module.exports=async function testLibraryTree({page,evaluate,until,go,translate,screenshot,calls}) {
+  await go('attention');await translate();
+  await evaluate(page,'document.querySelector("#tab-summary").click()');
+  await until(page,'document.querySelector("#stop").hidden');
+  const summary=await evaluate(page,'document.querySelector("#summary").textContent');
+  const note='# 资料导航笔记\n\n这篇论文随文件夹一起保存。';
+  await evaluate(page,`document.querySelector('#tab-notes').click();const editor=document.querySelector('#document-note-editor');editor.value=${JSON.stringify(note)};editor.dispatchEvent(new Event('input'));`);
+  await until(page,'document.querySelector("#document-note-save").textContent==="已保存"');
+  const requests=calls.length;
+  await evaluate(page,`(async()=>{window.treeRoot=await (await navigator.storage.getDirectory()).getDirectoryHandle('tree-library',{create:true});window.showDirectoryPicker=async()=>window.treeRoot;document.querySelector('#library-sidebar-choose').click();})()`);
+  await until(page,'document.querySelector("#library-root-name").textContent==="tree-library" && !document.querySelector("#library-sidebar-choose").disabled');
+  assert.ok(await evaluate(page,'!!document.querySelector("#library-tree details[data-path=default]")'));
+  assert.equal(await evaluate(page,'(async()=>{try{await window.treeRoot.getDirectoryHandle("default");return true;}catch{return false;}})()'),false,'Navigation must not create folders until saving');
+  const manager=async()=>{
+    await evaluate(page,'document.querySelector("#library-sidebar-save").click()');
+    await until(page,'document.querySelector("#library-dialog").open && !document.querySelector("#library-save").disabled');
+  };
+  const save=async()=>{
+    await evaluate(page,'document.querySelector("#library-save").click()');
+    await until(page,'document.querySelector("#library-status").textContent.startsWith("已保存到本地") && !document.querySelector("#library-save").disabled',180000);
+  };
+  await manager();assert.equal(await evaluate(page,'document.querySelector("#library-save-path").textContent'),'root/default');await save();
+  const defaultPath=await evaluate(page,'document.querySelector("#library-tree .library-tree-file").dataset.path');
+  assert.ok(defaultPath.startsWith('default/'));
+  const archive=await evaluate(page,`(async()=>{const index=await import('/pdf-directory-index.mjs'),lib=await import('/pdf-archive-store.mjs');const e=(await index.indexPdfDirectory(window.treeRoot)).entries.find(e=>e.kind==='archive');window.treeArchive=e;const data=await lib.readArchive(e);return {summary:data.snapshot.pages[0].summary,note:data.snapshot.notes.find(n=>n.kind==='document').markdown,translated:data.snapshot.pages[0].complete};})()`);
+  assert.deepEqual(archive,{summary,note,translated:true});
+  console.log('PASS unspecified destination saves the complete paper bundle under root/default');
+
+  await evaluate(page,'document.querySelector("#library-pick-folder").click()');
+  const choose=async path=>evaluate(page,`[...document.querySelectorAll('#library-folder-tree button')].find(b=>b.dataset.folderPath===${JSON.stringify(path)}).click()`);
+  const create=async name=>evaluate(page,`document.querySelector('#library-folder-name').value=${JSON.stringify(name)};document.querySelector('#library-folder-form').requestSubmit()`);
+  await choose('');await evaluate(page,'document.querySelector("#library-folder-close").click()');
+  assert.equal(await evaluate(page,'document.querySelector("#library-save-path").textContent'),'root/default','Cancelling the picker must preserve the destination');
+  await evaluate(page,'document.querySelector("#library-pick-folder").click()');await choose('');
+  await create('../outside');await until(page,'document.querySelector("#library-folder-status").classList.contains("error") && !document.querySelector("#library-folder-create").disabled');
+  await create('folder1');await until(page,'document.querySelector("#library-folder-path").textContent==="root/folder1" && !document.querySelector("#library-folder-create").disabled');
+  await create('folder1.2');await until(page,'document.querySelector("#library-folder-path").textContent==="root/folder1/folder1.2" && !document.querySelector("#library-folder-create").disabled');
+  await screenshot('pdf-folder-picker');
+  await evaluate(page,'document.querySelector("#library-folder-confirm").click()');
+  assert.equal(await evaluate(page,'document.querySelector("#library-save-path").textContent'),'root/folder1/folder1.2');await save();
+  assert.equal(await evaluate(page,'document.querySelectorAll("#library-tree .library-tree-file").length'),2,'Saving elsewhere keeps the original archive');
+  const nestedPath=await evaluate(page,'[...document.querySelectorAll("#library-tree .library-tree-file")].find(b=>b.dataset.path.startsWith("folder1/")).dataset.path');
+  assert.ok(nestedPath.startsWith('folder1/folder1.2/'));
+  console.log('PASS visual folder creation, nesting, cancellation, invalid names and explicit save destination');
+
+  await evaluate(page,'document.querySelector("#library-close").click()');
+  await go('bert');await until(page,'document.querySelectorAll("#library-tree .library-tree-file").length===2');
+  assert.equal(await evaluate(page,'document.querySelector("#library-save-path").textContent'),'root/default','New PDFs reset to default');
+  await evaluate(page,`[...document.querySelectorAll('#library-tree .library-tree-file')].find(b=>b.dataset.path===${JSON.stringify(nestedPath)}).click()`);
+  await until(page,'document.querySelector("#document-title").textContent==="attention.pdf" && !document.querySelector("#library-sidebar-refresh").disabled');
+  assert.equal(await evaluate(page,'document.querySelector("#document-note-editor").value'),note);
+  assert.equal(await evaluate(page,'document.querySelector("#summary").textContent'),summary);
+  assert.ok(await evaluate(page,'document.querySelectorAll("#translation .translated-block").length>0'));
+  assert.equal(await evaluate(page,'document.querySelector("#library-save-path").textContent'),'root/folder1/folder1.2');
+  assert.equal(await evaluate(page,'document.querySelector("#library-tree [aria-current=true]").dataset.path'),nestedPath);
+  assert.equal(calls.length,requests,'Folder organization and archive navigation must reuse saved results');
+  await screenshot('pdf-library-tree');
+  await manager();await save();
+  assert.equal(await evaluate(page,'document.querySelectorAll("#library-tree .library-tree-file").length'),2,'Updating an opened archive stays in its own folder');
+  const revisions=await evaluate(page,`(async()=>{const idx=await import('/pdf-directory-index.mjs');const entry=(await idx.indexPdfDirectory(await (await navigator.storage.getDirectory()).getDirectoryHandle('tree-library'))).entries.find(e=>e.path===${JSON.stringify(nestedPath)});let count=0;for await(const [name] of entry.folder.entries())if(name.startsWith('保存-'))count++;return count;})()`);
+  assert.equal(revisions,2);
+  await evaluate(page,'document.querySelector("#library-close").click()');
+  console.log('PASS persistent sidebar navigation restores translations, summaries and notes; updates stay in the chosen folder');
+
+  await evaluate(page,'document.querySelector("#library-tree-search").value="folder1.2";document.querySelector("#library-tree-search").dispatchEvent(new Event("input"))');
+  assert.equal(await evaluate(page,'document.querySelectorAll("#library-tree .library-tree-file").length'),1);
+  await evaluate(page,'document.querySelector("#library-tree-search").value="";document.querySelector("#library-tree-search").dispatchEvent(new Event("input"))');
+  await until(page,'!!document.querySelector("#source-page > canvas")');
+  await evaluate(page,'window.treeCanvas=document.querySelector("#source-page > canvas");document.querySelector("#library-sidebar-close").click()');
+  await until(page,'document.querySelector("#source-page > canvas") && document.querySelector("#source-page > canvas")!==window.treeCanvas');
+  assert.ok(await evaluate(page,'document.querySelector("#source-scroll").scrollWidth<=document.querySelector("#source-scroll").clientWidth'));
+  await evaluate(page,'document.querySelector("#library-toggle").click()');
+  assert.equal(await evaluate(page,'document.querySelector("#library-sidebar").hidden'),false);
+  console.log('PASS tree search and sidebar collapse/expand resize the PDF without horizontal overflow');
+};

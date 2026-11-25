@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>概念解释测试</title>
+  <link rel="stylesheet" href="../content.css" />
+  <style>
+    body { font: 16px/1.7 -apple-system, "Segoe UI", sans-serif; max-width: 820px; margin: 24px auto; }
+    p { margin: 0 0 16px; }
+  </style>
+</head>
+<body>
+  <article>
+    <h1>Concept Explanation Test</h1>
+    <p id="p1">We propose a causal inference framework built on latent variables to estimate treatment effects from observational data, which is hard for newcomers.</p>
+    <p id="p2">Our experiments on three benchmarks show consistent improvements over strong baselines in both accuracy and robustness.</p>
+    <p id="p3">The method is easy to implement and does not require additional annotation, making it practical for real-world deployment.</p>
+  </article>
+
+  <script>
+    var params = new URLSearchParams(location.search);
+    window.__EXPLAIN_STATS__ = { translate: 0, explain: 0, concepts: 0 };
+    var settings = {
+      apiKey: 'explain-test-key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash',
+      targetLang: '中文（简体）', contextEnabled: false, thinkingMode: 'off', enhancedSites: [],
+      settingsVersion: 2, range: 'page', follow: false, translateTables: false, translateToc: true,
+      display: 'replace', headingDisplay: 'follow', animation: false, selectionTranslate: false,
+      explainEnabled: params.get('off') !== '1', autoTranslateOnOpen: false,
+      batchSize: 12, concurrency: 1, maxBlocks: 300, maxCharsPerBatch: 3500, jsonMode: true
+    };
+
+    var zh = {
+      'Concept Explanation Test': '概念解释演示',
+      'We propose a causal inference framework built on latent variables to estimate treatment effects from observational data, which is hard for newcomers.':
+        '我们提出一种基于潜变量的因果推断框架，从观察数据中估计干预效果，这对初学者来说并不容易。',
+      'Our experiments on three benchmarks show consistent improvements over strong baselines in both accuracy and robustness.':
+        '我们在三个基准上做了实验，准确率和鲁棒性都稳定优于强基线。',
+      'The method is easy to implement and does not require additional annotation, making it practical for real-world deployment.':
+        '该方法实现简单，不需要额外标注，适合在真实场景中部署。'
+    };
+
+    window.chrome = {
+      runtime: {
+        lastError: null,
+        onMessage: { addListener: function () {} },
+        sendMessage: function (msg, cb) {
+          if (!msg || msg.type !== 'chat') return;
+          var user = msg.messages[msg.messages.length - 1].content;
+          if (msg.purpose === 'explain') {
+            window.__EXPLAIN_STATS__.explain += 1;
+            var payload = JSON.parse(user);
+            var concepts = [];
+            for (var i = 0; i < payload.blocks.length; i++) {
+              var block = payload.blocks[i];
+              if (String(block.text).indexOf('潜变量') >= 0) {
+                concepts.push({
+                  id: block.id,
+                  term: '潜变量',
+                  kind: '术语',
+                  short: '看不见、但会影响结果的因素',
+                  explanation: '潜变量是没法直接测量、却会影响观测结果的变量。可以把它想成“看不见的原因”，研究者只能通过它能影响到的指标来间接推断它。',
+                  example: '比如“学习动机”无法直接测量，但可以通过作业完成度间接估计。'
+                });
+                concepts.push({
+                  id: block.id,
+                  term: '干预效果',
+                  kind: '概念',
+                  short: '某个动作带来的变化',
+                  explanation: '干预效果指的是主动改变一个因素之后，结果发生的变化。因果推断想回答的就是“如果做了这件事，结果会怎样”。',
+                  example: '比如给一半学生补课，比较两组的成绩差异。'
+                });
+                window.__EXPLAIN_STATS__.concepts += 2;
+              }
+            }
+            setTimeout(function () { cb({ ok: true, content: JSON.stringify({ concepts: concepts }) }); }, 8);
+            return;
+          }
+          window.__EXPLAIN_STATS__.translate += 1;
+          var out = {};
+          try {
+            var req = JSON.parse(user);
+            for (var j = 0; j < req.blocks.length; j++) {
+              out[String(req.blocks[j].id)] = zh[req.blocks[j].text] || ('译文：' + req.blocks[j].text);
+            }
+          } catch (e) {
+            out = { 1: '译文' };
+          }
+          setTimeout(function () { cb({ ok: true, content: JSON.stringify({ translations: out }) }); }, 5);
+        }
+      },
+      storage: {
+        local: {
+          get: function (keys, cb) { setTimeout(function () { cb(settings); }, 0); },
+          set: function (obj, cb) { if (cb) setTimeout(cb, 0); }
+        }
+      }
+    };
+  </script>
+  <script src="../content.js"></script>
+</body>
+</html>

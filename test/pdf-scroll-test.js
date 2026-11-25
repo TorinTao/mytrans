@@ -1,0 +1,56 @@
+const assert=require('node:assert/strict');
+module.exports=async function testContinuousScroll({page,evaluate,until,go,jump,translate,screenshot,calls}) {
+  await go('attention');
+  assert.equal(await evaluate(page,'document.querySelectorAll("#prev, #next").length'),0,'Arrow paging controls should be removed');
+  assert.equal(await evaluate(page,'document.querySelectorAll("#source-pages .pdf-page").length'),15);
+  await translate();const first=await evaluate(page,'document.querySelector("#translation").textContent');
+  await jump(2);await translate();const second=await evaluate(page,'document.querySelector("#translation").textContent');
+  assert.notEqual(first,second);await jump(1);
+  const count=calls.length;
+  const wheel=await evaluate(page,`(()=>{const p=document.querySelector('#source-scroll').getBoundingClientRect(),s=document.querySelector('#source-page').getBoundingClientRect();return {x:p.left+p.width/2,y:p.top+p.height/2,deltaY:s.height+60};})()`);
+  await page.send('Input.dispatchMouseEvent',{type:'mouseWheel',...wheel,deltaX:0});
+  await until(page,'document.querySelector("#status").textContent.startsWith("第 2 页")');
+  assert.equal(await evaluate(page,'document.querySelector("#translation").textContent'),second);
+  assert.equal(await evaluate(page,'document.querySelector("#source-page").dataset.pageNumber'),'2');
+  assert.equal(await evaluate(page,'document.querySelectorAll("#source-page .pdf-note-dot").length'),1);
+  await page.send('Input.dispatchMouseEvent',{type:'mouseWheel',x:wheel.x,y:wheel.y,deltaX:0,deltaY:-wheel.deltaY});
+  await until(page,'document.querySelector("#status").textContent.startsWith("第 1 页")');
+  assert.equal(await evaluate(page,'document.querySelector("#translation").textContent'),first);
+  assert.equal(calls.length,count,'Scrolling should reuse translations without another API call');
+  // Far-away pages are placeholders, and rendering them releases old canvases.
+  await evaluate(page,`(()=>{const s=document.querySelector('#source-scroll'),p=document.querySelector('.pdf-page[data-page-number="12"]');s.scrollTop+=p.getBoundingClientRect().top-s.getBoundingClientRect().top;})()`);
+  await until(page,'document.querySelector("#status").textContent.startsWith("第 12 页")');
+  assert.ok(await evaluate(page,'document.querySelectorAll(".pdf-page > canvas").length<=8'));
+  assert.equal(await evaluate(page,'!!document.querySelector(".pdf-page[data-page-number=\\"1\\"] > canvas")'),false);
+  await jump(2);
+  assert.equal(await evaluate(page,'document.querySelectorAll("#source-page .pdf-note-dot").length'),1,'Notes must remount after a page is evicted');
+  assert.equal(await evaluate(page,'document.querySelector("#translation").textContent'),second);
+  console.log('PASS wheel-based continuous reading, matching translation, cached pages and bounded canvas memory');
+
+  // Keep both pages visible, then place a note on page 2 while page 1 is active.
+  await evaluate(page,`(()=>{const s=document.querySelector('#source-scroll'),p=document.querySelector('.pdf-page[data-page-number="2"]');s.scrollTop+=p.getBoundingClientRect().top-(s.getBoundingClientRect().bottom-180);})()`);
+  await until(page,'document.querySelector("#status").textContent.startsWith("第 1 页") && document.querySelector(".pdf-page[data-page-number=\\"2\\"] > canvas")');
+  await screenshot('pdf-continuous-reading');
+  await evaluate(page,'document.querySelector("#note-add").click()');
+  const point=await evaluate(page,`(()=>{const r=document.querySelector('.pdf-page[data-page-number="2"]').getBoundingClientRect();return {x:r.left+r.width*.25,y:r.top+40};})()`);
+  await page.send('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',clickCount:1});
+  await page.send('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button:'left',clickCount:1});
+  await until(page,'!document.querySelector("#note-card").hidden && document.querySelector("#note-save").textContent==="已保存"');
+  assert.match(await evaluate(page,'document.querySelector("#note-title").textContent'),/^第 2 页/);
+  await evaluate(page,'document.querySelector("#note-delete").click()');
+  await until(page,'document.querySelector("#note-card").hidden');
+  await jump(2);
+  await evaluate(page,'document.querySelector("#source-scroll").scrollTop+=document.querySelector("#source-page").clientHeight*.35');
+  const offset=()=>evaluate(page,`(()=>{const s=document.querySelector('#source-scroll').getBoundingClientRect(),p=document.querySelector('#source-page').getBoundingClientRect();return (s.top-p.top)/p.height;})()`);
+  const before=await offset();
+  await evaluate(page,'window.beforeScrollResize=document.querySelector("#source-page > canvas")');
+  await page.send('Emulation.setDeviceMetricsOverride',{width:1080,height:800,deviceScaleFactor:1,mobile:false});
+  await until(page,'document.querySelector("#source-page > canvas") && document.querySelector("#source-page > canvas")!==window.beforeScrollResize && document.querySelector("#status").textContent.startsWith("第 2 页")');
+  assert.ok(Math.abs(await offset()-before)<.02,'Resize must preserve the position within the current page');
+  await evaluate(page,'window.beforeScrollResize=document.querySelector("#source-page > canvas")');
+  await page.send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
+  await until(page,'document.querySelector("#source-page > canvas") && document.querySelector("#source-page > canvas")!==window.beforeScrollResize && document.querySelector("#status").textContent.startsWith("第 2 页")');
+  assert.ok(Math.abs(await offset()-before)<.02);
+  await jump(1);assert.equal(calls.length,count);
+  console.log('PASS notes target the clicked page across a page boundary and reading position survives resize');
+};

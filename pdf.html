@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>PDF · 语境翻译</title><link rel="stylesheet" href="ui.css"><link rel="stylesheet" href="pdf.css"></head>
+<body class="pdf-reader">
+  <header class="reader-toolbar">
+    <a href="options.html" title="设置"><img src="icons/logo.svg" width="32" height="32" alt="语境翻译"></a>
+    <strong id="document-title">PDF 翻译</strong>
+    <button id="open-file">打开 PDF</button><input id="file" type="file" accept="application/pdf,.pdf" hidden>
+    <button id="library-toggle" aria-expanded="true" aria-controls="library-sidebar">资料导航</button><button id="library-open">本地资料 / 保存</button>
+    <form id="url-form"><input id="pdf-url" type="url" aria-label="PDF 链接" placeholder="PDF 或 arXiv 链接" required><button>打开</button></form>
+    <a href="options.html" target="_blank">设置</a>
+  </header>
+  <div class="reader-controls">
+    <label for="page-number" class="quiet">页码</label><input id="page-number" type="number" min="1" value="1" aria-label="跳转页码" disabled><span id="page-count">/ —</span>
+    <button id="translate-page" class="primary" disabled>翻译本页</button><button id="translate-all" disabled>翻译全文</button><button id="stop" hidden>停止</button>
+    <div id="note-tools"><button id="note-add" aria-pressed="false" disabled>添加笔记</button><div id="note-palette" class="note-colors" aria-label="笔记颜色" hidden></div></div>
+    <span id="note-undo-bar" hidden>已删除笔记 <button id="note-undo">撤销</button></span>
+    <span id="status" role="status" aria-live="polite">打开一篇论文开始阅读</span>
+  </div>
+  <div class="reader-workspace">
+  <aside id="library-sidebar" aria-label="论文资料导航">
+    <div class="library-sidebar-heading"><strong>我的论文</strong><button id="library-sidebar-close" aria-label="收起资料导航">‹</button></div>
+    <div class="library-sidebar-actions"><button id="library-sidebar-choose">选择根目录</button><button id="library-sidebar-refresh" aria-label="刷新资料导航">刷新</button></div>
+    <p id="library-root-name" class="quiet">尚未选择目录</p>
+    <input id="library-tree-search" type="search" placeholder="搜索论文或文件夹" aria-label="搜索资料导航">
+    <nav id="library-tree" aria-label="资料文件夹"></nav>
+    <p id="library-sidebar-status" role="status" aria-live="polite"></p>
+    <button id="library-sidebar-save" class="primary" disabled>保存当前论文</button>
+  </aside>
+  <main class="reader-panes">
+    <section class="reader-pane"><div class="pane-heading"><span>原文</span><span class="quiet">选中文字即可翻译</span></div><div id="source-scroll" tabindex="0" aria-label="PDF 连续阅读区域"><div id="source-pages"></div><p id="empty">打开本地 PDF，或粘贴论文链接。</p></div></section>
+    <section class="reader-pane"><div class="pane-heading"><div role="tablist" aria-label="阅读模式"><button id="tab-translation" role="tab" aria-selected="true" aria-controls="translation">译文</button><button id="tab-summary" role="tab" aria-selected="false" aria-controls="summary">本页小结</button><button id="tab-notes" role="tab" aria-selected="false" aria-controls="notes">笔记</button></div><span id="page-result" class="quiet"></span></div><div id="result-scroll"><div id="translation" role="tabpanel" aria-labelledby="tab-translation"><p class="empty-result">译文将显示在这里。</p></div><div id="summary" role="tabpanel" aria-labelledby="tab-summary" hidden></div><div id="notes" role="tabpanel" aria-labelledby="tab-notes" hidden>
+      <div class="document-note-heading"><strong>全文笔记</strong><span id="document-note-save" role="status">打开 PDF 后开始记录</span><button id="document-note-retry" hidden>重试</button></div>
+      <label for="document-note-editor" class="document-note-label">Markdown</label><textarea id="document-note-editor" maxlength="100000" spellcheck="false" disabled placeholder="# 阅读笔记&#10;&#10;记录这篇论文的核心想法、疑问与收获…"></textarea>
+      <div id="document-note-preview" class="note-markdown reading-sheet" aria-label="全文笔记实时预览"><p class="note-empty">写下想法、疑问或阅读要点…</p></div>
+    </div></div></section>
+  </main>
+  </div>
+  <div id="selection-popup" hidden><div class="selection-head"><strong id="selection-title" hidden>划词翻译</strong><button id="selection-translate" class="primary" hidden>重试</button><button id="selection-close" aria-label="关闭">×</button></div><p id="selection-result" role="status"></p><button id="selection-copy" hidden>复制译文</button></div>
+  <aside id="note-card" role="dialog" aria-labelledby="note-title" hidden>
+    <div class="note-head"><strong id="note-title">笔记</strong><div id="note-colors" class="note-colors" aria-label="更改笔记颜色"></div><button id="note-close" aria-label="关闭笔记">×</button></div>
+    <div class="note-body"><label id="note-editor-wrap" hidden><span>Markdown</span><textarea id="note-editor" maxlength="20000" spellcheck="false" placeholder="# 阅读笔记&#10;&#10;记录 **重点**、疑问或想法…"></textarea></label><div id="note-preview" class="note-markdown" aria-label="笔记实时预览"></div></div>
+    <div class="note-footer"><span id="note-save" role="status">已保存</span><button id="note-retry" hidden>重试保存</button><button id="note-delete">删除</button><button id="note-edit">编辑</button><button id="note-done" hidden>完成</button></div>
+  </aside>
+  <dialog id="library-dialog" aria-labelledby="library-title">
+    <div class="library-heading"><h2 id="library-title">本地资料</h2><button id="library-close" aria-label="关闭本地资料">×</button></div>
+    <div class="library-folder"><span id="library-directory">尚未选择目录</span><button id="library-connect" hidden>连接目录</button><button id="library-choose">选择目录</button></div>
+    <p class="library-description">保存原文、译文 PDF、HTML / Markdown 译文和笔记，之后可离线打开继续阅读。</p>
+    <div class="library-destination"><span>保存到 <strong id="library-save-path">root/default</strong></span><button id="library-pick-folder" disabled>选择文件夹</button></div>
+    <button id="library-save" class="primary" disabled>保存当前论文</button>
+    <p id="library-status" role="status" aria-live="polite"></p>
+    <div class="library-index-heading"><strong>目录索引 <span id="library-count">0</span></strong><button id="library-refresh" disabled>刷新</button></div>
+    <div class="library-filters"><input id="library-search" type="search" aria-label="搜索 PDF 文件名或路径" placeholder="搜索文件名或路径"><select id="library-sort" aria-label="PDF 排序"><option value="recent">最近更新</option><option value="name">文件名称</option></select></div>
+    <p id="library-scan-note" class="quiet" role="status"></p>
+    <div id="library-list"></div>
+  </dialog>
+  <dialog id="library-folder-dialog" aria-labelledby="library-folder-title">
+    <div class="library-heading"><h2 id="library-folder-title">选择保存文件夹</h2><button id="library-folder-close" aria-label="关闭文件夹选择">×</button></div>
+    <p id="library-folder-path">root/default</p>
+    <div id="library-folder-tree" aria-label="选择保存目录"></div>
+    <form id="library-folder-form"><input id="library-folder-name" maxlength="80" placeholder="新文件夹名称" aria-label="新文件夹名称" required><button id="library-folder-create" type="submit">新建文件夹</button></form>
+    <p id="library-folder-status" role="status">在选中的文件夹内新建。更换保存位置会另存一份，原资料保留。</p>
+    <div class="library-folder-footer"><button id="library-folder-default">使用 default</button><button id="library-folder-confirm" class="primary">使用此文件夹</button></div>
+  </dialog>
+  <script src="shared.js"></script><script src="pdf-compat.js"></script><script type="module" src="pdf-reader.mjs"></script>
+</body></html>

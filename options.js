@@ -1,5 +1,45 @@
 /* 语境翻译 — 设置页逻辑 */
 const $ = (id) => document.getElementById(id);
+const settingsPages = [...document.querySelectorAll('#form > section')];
+const settingsLinks = [...document.querySelectorAll('.side-nav a')];
+
+function showSettingsPage(id, navigate = false) {
+  const page = settingsPages.find(section => section.id === id) || settingsPages[0];
+  const changed = page.hidden;
+  const hiddenFocus = settingsPages.some(section => section !== page && section.contains(document.activeElement));
+  if (navigate && location.hash !== '#' + page.id) history.pushState(null, '', '#' + page.id);
+  for (const section of settingsPages) section.hidden = section !== page;
+  for (const link of settingsLinks) {
+    if (link.hash === '#' + page.id) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  $('btn-test').hidden = page.id !== 'connection';
+  if (hiddenFocus) settingsLinks.find(link => link.hash === '#' + page.id).focus({preventScroll:true});
+  if (changed) window.scrollTo(0, 0);
+}
+
+function followSettingsLocation() { showSettingsPage(location.hash.slice(1)); }
+for (const link of settingsLinks) link.addEventListener('click', event => {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button > 0) return;
+  event.preventDefault();showSettingsPage(link.hash.slice(1), true);
+});
+window.addEventListener('hashchange', followSettingsLocation);
+window.addEventListener('popstate', followSettingsLocation);
+// Hidden sections retain their draft values and still participate in saving.
+// Reveal invalid inputs before the browser attempts to focus them.
+$('form').addEventListener('invalid', event => {
+  const section = event.target.closest('#form > section');
+  if (section) showSettingsPage(section.id, true);
+  for (let parent = event.target.parentElement; parent && parent !== section; parent = parent.parentElement) {
+    if (parent.tagName === 'DETAILS') parent.open = true;
+  }
+}, true);
+followSettingsLocation();
+
+function revealSetting(id) {
+  showSettingsPage($(id).closest('section').id, true);
+  $(id).focus();
+}
 
 function clampNumber(value, min, max, fallback) {
   const n = Number(value);
@@ -33,6 +73,7 @@ function readForm() {
       : 'follow',
     animation: $('animation').checked,
     selectionTranslate: $('selectionTranslate').checked,
+    explainEnabled: $('explainEnabled').checked,
     autoTranslateOnOpen: $('autoTranslateOnOpen').checked,
     batchSize: clampNumber($('batchSize').value, 1, 30, 12),
     concurrency: clampNumber($('concurrency').value, 1, 4, 2),
@@ -59,6 +100,7 @@ function fillForm(settings) {
     : 'follow';
   $('animation').checked = settings.animation !== false;
   $('selectionTranslate').checked = settings.selectionTranslate !== false;
+  $('explainEnabled').checked = settings.explainEnabled !== false;
   $('autoTranslateOnOpen').checked = settings.autoTranslateOnOpen !== false;
   $('batchSize').value = settings.batchSize || 12;
   $('concurrency').value = settings.concurrency || 2;
@@ -102,6 +144,11 @@ function loadSettings() {
 }
 
 let loadedSettings = null;
+let baseline = '';
+function updateSaveState() {
+  if (!baseline) return;
+  $('save-state').textContent = JSON.stringify(readForm()) === baseline ? '设置已保存' : '有未保存的更改';
+}
 
 function prepareSettings() {
   const form = readForm();
@@ -122,40 +169,45 @@ function saveSettings(settings) {
 async function initialize() {
   loadedSettings = await loadSettings();
   fillForm(loadedSettings);
+  baseline = JSON.stringify(readForm());updateSaveState();
 }
 
 async function onSave(event) {
   event.preventDefault();
   const settings = prepareSettings();
   if (!/^https?:\/\//i.test(settings.baseUrl)) {
+    revealSetting('baseUrl');
     showMsg('接口地址必须以 http:// 或 https:// 开头', 'err');
     return;
   }
   if (!settings.model) {
+    revealSetting('model');
     showMsg('请填写模型名称', 'err');
     return;
   }
   await saveSettings(settings);
   loadedSettings = settings;
   fillForm(settings);
+  baseline = JSON.stringify(readForm());updateSaveState();
   showMsg('已保存。刷新目标网页后生效。', 'ok');
 }
 
 async function onTest() {
   const settings = prepareSettings();
   if (!/^https?:\/\//i.test(settings.baseUrl)) {
+    revealSetting('baseUrl');
     showMsg('接口地址必须以 http:// 或 https:// 开头', 'err');
     return;
   }
   if (!settings.apiKey) {
+    revealSetting('apiKey');
     showMsg('请先填写 API Key', 'err');
     return;
   }
-  await saveSettings(settings);
-  loadedSettings = settings;
   showMsg('正在测试连接…');
+  $('btn-test').disabled = true;
   try {
-    const resp = await new Promise((resolve) => chrome.runtime.sendMessage({ type: 'test' }, resolve));
+    const resp = await new Promise((resolve) => chrome.runtime.sendMessage({ type: 'test', apiKey:settings.apiKey, baseUrl:settings.baseUrl, model:settings.model }, resolve));
     if (resp && resp.ok) {
       showMsg(`连接正常，延迟 ${resp.latency} ms`, 'ok');
     } else {
@@ -163,16 +215,19 @@ async function onTest() {
     }
   } catch (err) {
     showMsg('连接失败：' + (err.message || String(err)), 'err');
-  }
+  } finally { $('btn-test').disabled = false; }
 }
 
 $('form').addEventListener('submit', onSave);
+$('form').addEventListener('input', updateSaveState);
+$('form').addEventListener('change', updateSaveState);
 $('btn-test').addEventListener('click', onTest);
 $('btn-reset').addEventListener('click', async () => {
   if (!confirm('恢复默认设置？API Key 和接口地址会被清空。')) return;
   await saveSettings({ ...CTX_DEFAULTS });
   loadedSettings = { ...CTX_DEFAULTS };
   fillForm(CTX_DEFAULTS);
+  baseline = JSON.stringify(readForm());updateSaveState();
   showMsg('已恢复默认', 'ok');
 });
 

@@ -25,7 +25,7 @@ const STUB = `
   window.chrome = {
     runtime: { lastError: null, getURL: (p) => 'chrome-extension://test/' + p },
     tabs: {
-      query: (info, cb) => { const tabUrl = stateName === 'unavailable' ? 'chrome://extensions/' : (stateName === 'idle' || stateName === 'paper-idle') && stateName === 'idle' ? 'https://example.com/article' : 'https://arxiv.org/html/2610.31303'; const tabs = [{ id: 1, url: tabUrl }]; if (cb) setTimeout(() => cb(tabs), 0); return Promise.resolve(tabs); },
+      query: (info, cb) => { const tabUrl = stateName === 'pdf' ? 'https://arxiv.org/pdf/1706.03762' : stateName === 'unavailable' ? 'chrome://extensions/' : (stateName === 'idle' || stateName === 'paper-idle') && stateName === 'idle' ? 'https://example.com/article' : 'https://arxiv.org/html/2610.31303'; const tabs = [{ id: 1, url: tabUrl }]; if (cb) setTimeout(() => cb(tabs), 0); return Promise.resolve(tabs); },
       sendMessage: (tabId, msg, cb) => {
         if (stateName === 'unavailable') {
           window.chrome.runtime.lastError = { message: 'Could not establish connection.' };
@@ -65,6 +65,7 @@ function mime(file) {
   if (file.endsWith('.html')) return 'text/html; charset=utf-8';
   if (file.endsWith('.css')) return 'text/css; charset=utf-8';
   if (file.endsWith('.js')) return 'text/javascript; charset=utf-8';
+  if (file.endsWith('.svg')) return 'image/svg+xml';
   if (file.endsWith('.png')) return 'image/png';
   return 'application/octet-stream';
 }
@@ -133,28 +134,47 @@ async function main() {
     await page.send('Runtime.enable');
     await page.send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
 
-    const states = ['idle', 'paper-idle', 'running', 'following', 'done', 'hidden', 'unavailable'];
+    const states = ['idle', 'paper-idle', 'running', 'following', 'done', 'hidden', 'unavailable', 'pdf'];
     for (const state of states) {
-      await page.send('Emulation.setDeviceMetricsOverride', { width: 324, height: 460, deviceScaleFactor: 2, mobile: false });
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 460, deviceScaleFactor: 2, mobile: false });
       await page.send('Page.navigate', { url: 'http://127.0.0.1:' + port + '/popup.html?state=' + state });
       await sleep(1500);
+      if (state === 'pdf') {
+        const href = await evalIn(page, "document.querySelector('#open-pdf').href");
+        if (!href.includes('pdf.html?src=') || !href.includes('1706.03762')) throw new Error('PDF reader link missing source');
+      }
       const pageHeight = await evalIn(page, 'document.body.getBoundingClientRect().height');
+      const ui = await evalIn(page, `({
+        ready: !document.querySelector('#status-text').textContent.includes('正在读取'),
+        toggle: !document.querySelector('#btn-toggle').hidden,
+        retry: !document.querySelector('#btn-retranslate').hidden,
+        actions: !document.querySelector('.actions').hidden
+      })`);
+      if (!ui.ready) throw new Error('Popup did not initialize: ' + state);
+      if (state === 'idle' && (ui.toggle || ui.retry)) throw new Error('Idle shows unused actions');
+      if (state === 'unavailable' && ui.actions) throw new Error('Unavailable page shows actions');
+      if (['done', 'hidden'].includes(state) && (!ui.toggle || !ui.retry)) throw new Error('Translation actions missing');
+      const fits = await evalIn(page, 'document.documentElement.scrollWidth <= innerWidth');
+      if (!fits || pageHeight > 600) throw new Error('Popup exceeds viewport: ' + state);
       const height = Math.max(260, Math.min(900, Math.ceil(pageHeight)));
-      await page.send('Emulation.setDeviceMetricsOverride', { width: 324, height, deviceScaleFactor: 2, mobile: false });
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 360, height, deviceScaleFactor: 2, mobile: false });
       await sleep(350);
       const shot = await page.send('Page.captureScreenshot', {
         format: 'png',
-        clip: { x: 0, y: 0, width: 324, height, scale: 1 }
+        clip: { x: 0, y: 0, width: 360, height, scale: 1 }
       });
       const out = path.join(__dirname, 'popup-' + state + '.png');
       fs.writeFileSync(out, Buffer.from(shot.data, 'base64'));
       console.log('saved', out);
     }
   } finally {
-    if (page) page.close();
+    if (page) {
+      await page.send('Browser.close').catch(() => {});
+      page.close();
+    }
     try { execFileSync('taskkill', ['/pid', String(chrome.pid), '/T', '/F'], { stdio: 'ignore' }); } catch (e) { /* ignore */ }
     server.close();
-    try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) { /* ignore */ }
+    try { if (path.dirname(path.resolve(profile)) !== path.resolve(os.tmpdir()) || !path.basename(profile).startsWith('ctx-popup-')) throw new Error('Unexpected profile path'); fs.rmSync(profile, { recursive: true, force: true }); } catch (e) { /* ignore */ }
   }
 }
 

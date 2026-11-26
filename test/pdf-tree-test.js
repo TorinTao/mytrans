@@ -10,7 +10,7 @@ module.exports=async function testLibraryTree({page,evaluate,until,go,translate,
   const requests=calls.length;
   await evaluate(page,`(async()=>{window.treeRoot=await (await navigator.storage.getDirectory()).getDirectoryHandle('tree-library',{create:true});window.showDirectoryPicker=async()=>window.treeRoot;document.querySelector('#library-sidebar-choose').click();})()`);
   await until(page,'document.querySelector("#library-root-name").textContent==="tree-library" && !document.querySelector("#library-sidebar-choose").disabled');
-  assert.ok(await evaluate(page,'!!document.querySelector("#library-tree details[data-path=default]")'));
+  assert.equal(await evaluate(page,'!!document.querySelector("#library-tree details[data-path=default]")'),false,'Navigation must not invent folders before saving');
   assert.equal(await evaluate(page,'(async()=>{try{await window.treeRoot.getDirectoryHandle("default");return true;}catch{return false;}})()'),false,'Navigation must not create folders until saving');
   const manager=async()=>{
     await evaluate(page,'document.querySelector("#library-sidebar-save").click()');
@@ -79,4 +79,113 @@ module.exports=async function testLibraryTree({page,evaluate,until,go,translate,
   assert.equal(await evaluate(page,'document.querySelector("#local-panel").hidden'),true);
   assert.ok(await evaluate(page,'document.querySelector("#source-scroll").scrollWidth<=document.querySelector("#source-scroll").clientWidth'));
   console.log('PASS tree search and original/local tab switching without horizontal overflow');
+
+  // Folder creation, inline rename and recursive deletion, with VSCode-style hover actions and menu.
+  await evaluate(page,'document.querySelector("#tab-local").click()');
+  await evaluate(page,`(async()=>{window.treeRoot=await (await navigator.storage.getDirectory()).getDirectoryHandle('tree-library');})()`);
+  const folderExists=async path=>evaluate(page,`(async()=>{try{let folder=window.treeRoot;for(const part of ${JSON.stringify(path)}.split('/'))folder=await folder.getDirectoryHandle(part);return true;}catch{return false;}})()`);
+  const inlineCommit=async value=>{
+    await until(page,'!!document.querySelector("#library-tree .library-tree-inline")');
+    await evaluate(page,`(()=>{const input=document.querySelector('#library-tree .library-tree-inline');input.value=${JSON.stringify(value)};input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));})()`);
+  };
+  const openFolderMenu=async path=>{
+    await evaluate(page,`document.querySelector('summary[data-tree-path=${JSON.stringify(path)}] [data-tree-action="menu"]').click()`);
+    await until(page,'!document.querySelector("#library-tree-menu").hidden');
+  };
+  const waitTreePath=path=>until(page,`[...document.querySelectorAll('#library-tree details')].some(d=>d.dataset.path===${JSON.stringify(path)})`);
+  const noTreePath=path=>until(page,`![...document.querySelectorAll('#library-tree details')].some(d=>d.dataset.path===${JSON.stringify(path)})`);
+
+  await evaluate(page,`document.querySelector('summary[data-tree-path=""] [data-tree-action="new-folder"]').click()`);
+  await until(page,'!!document.querySelector("#library-tree .library-tree-inline")');
+  await screenshot('pdf-library-folder-inline');
+  await inlineCommit('管理');
+  await waitTreePath('管理');
+  assert.equal(await folderExists('管理'),true,'The new folder must be created on disk');
+  assert.equal(await evaluate(page,'document.querySelector("#library-tree-menu").hidden'),true);
+
+  await evaluate(page,`document.querySelector('summary[data-tree-path="管理"] [data-tree-action="new-folder"]').click()`);
+  await inlineCommit('子目录');
+  await waitTreePath('管理/子目录');
+  assert.equal(await folderExists('管理/子目录'),true);
+  await screenshot('pdf-library-folder-actions');
+
+  await evaluate(page,`(()=>{const row=document.querySelector('summary[data-tree-path="管理"]');row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:400,clientY:300}));})()`);
+  await until(page,'!document.querySelector("#library-tree-menu").hidden');
+  assert.equal(await evaluate(page,'document.querySelectorAll("#library-tree-menu button").length'),3);
+  await evaluate(page,'document.querySelector("#library-tree-menu").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');
+  await until(page,'document.querySelector("#library-tree-menu").hidden');
+
+  await openFolderMenu('管理');
+  await screenshot('pdf-library-folder-menu');
+  await evaluate(page,'document.querySelector("#library-tree-menu [data-menu-action=rename]").click()');
+  await until(page,'!!document.querySelector("#library-tree .library-tree-inline")');
+  assert.equal(await evaluate(page,'document.querySelector(\'details[data-path="管理"]\').open'),true);
+  await evaluate(page,'document.querySelector("#library-tree .library-tree-inline").click()');
+  assert.equal(await evaluate(page,'document.querySelector(\'details[data-path="管理"]\').open'),true,'Clicking the rename field must not collapse its folder');
+  await inlineCommit('管理改');
+  await waitTreePath('管理改');
+  await noTreePath('管理');
+  assert.equal(await folderExists('管理改/子目录'),true,'Renaming a folder must move its nested content');
+  assert.equal(await folderExists('管理'),false);
+
+  await openFolderMenu('管理改/子目录');
+  await evaluate(page,'document.querySelector("#library-tree-menu [data-menu-action=delete]").click()');
+  await until(page,'document.querySelector("#library-delete-dialog").open');
+  assert.equal(await evaluate(page,'document.querySelector("#library-delete-name").textContent'),'子目录');
+  assert.equal(await evaluate(page,'document.querySelector("#library-delete-path").textContent'),'root/管理改/子目录');
+  await screenshot('pdf-library-delete-dialog');
+  await evaluate(page,'document.querySelector("#library-delete-confirm").click()');
+  await until(page,'!document.querySelector("#library-delete-dialog").open');
+  await noTreePath('管理改/子目录');
+  assert.equal(await folderExists('管理改/子目录'),false,'Deleting a folder must remove it from disk');
+  assert.equal(await folderExists('管理改'),true,'Deleting a child must keep its parent');
+
+  await openFolderMenu('管理改');
+  await evaluate(page,'document.querySelector("#library-tree-menu [data-menu-action=delete]").click()');
+  await until(page,'document.querySelector("#library-delete-dialog").open');
+  await evaluate(page,'document.querySelector("#library-delete-confirm").click()');
+  await until(page,'!document.querySelector("#library-delete-dialog").open');
+  await noTreePath('管理改');
+  assert.equal(await folderExists('管理改'),false);
+
+  await evaluate(page,`document.querySelector('summary[data-tree-path=""] [data-tree-action="new-folder"]').click()`);
+  await inlineCommit('default');
+  await until(page,'document.querySelector("#library-status").textContent.includes("已存在同名文件或文件夹")');
+  assert.ok(await evaluate(page,'!!document.querySelector("#library-tree .library-tree-inline")'),'A rejected folder name must keep the inline editor open');
+  await evaluate(page,'document.querySelector("#library-tree .library-tree-inline").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');
+  await until(page,'!document.querySelector("#library-tree .library-tree-inline")');
+
+  await evaluate(page,`document.querySelector('summary[data-tree-path=""] [data-tree-action="new-folder"]').click()`);
+  await inlineCommit('键盘');
+  await waitTreePath('键盘');
+  await evaluate(page,`(()=>{const row=document.querySelector('summary[data-tree-path="键盘"]');row.focus();row.dispatchEvent(new KeyboardEvent('keydown',{key:'F2',bubbles:true}));})()`);
+  await inlineCommit('键盘改');
+  await waitTreePath('键盘改');
+  await evaluate(page,`(()=>{const row=document.querySelector('summary[data-tree-path="键盘改"]');row.focus();row.dispatchEvent(new KeyboardEvent('keydown',{key:'Delete',bubbles:true}));})()`);
+  await until(page,'document.querySelector("#library-delete-dialog").open');
+  await evaluate(page,'document.querySelector("#library-delete-confirm").click()');
+  await until(page,'!document.querySelector("#library-delete-dialog").open');
+  await noTreePath('键盘改');
+  assert.equal(await folderExists('键盘改'),false);
+
+  await openFolderMenu('folder1');
+  await evaluate(page,'document.querySelector("#library-tree-menu [data-menu-action=rename]").click()');
+  await inlineCommit('文献');
+  await waitTreePath('文献/folder1.2');
+  assert.equal(await folderExists('文献/folder1.2'),true,'Renaming a folder with saved papers must copy the whole archive tree');
+  assert.equal(await folderExists('folder1'),false);
+  assert.equal(await evaluate(page,'document.querySelector("#library-save-path").textContent'),'root/文献/folder1.2');
+  assert.equal(await evaluate(page,'document.querySelectorAll("#library-tree .library-tree-file").length'),2);
+  const copiedArchive=await evaluate(page,`(async()=>{const idx=await import('/pdf-directory-index.mjs'),lib=await import('/pdf-archive-store.mjs');const entry=(await idx.indexPdfDirectory(window.treeRoot)).entries.find(e=>e.kind==='archive' && e.path.startsWith('文献/folder1.2/'));const data=await lib.readArchive(entry);return {summary:data.snapshot.summary.length,note:data.snapshot.notes.find(n=>n.kind==='document').markdown};})()`);
+  assert.deepEqual(copiedArchive,{summary:summary.length,note});
+
+  await openFolderMenu('文献');
+  await evaluate(page,'document.querySelector("#library-tree-menu [data-menu-action=delete]").click()');
+  await until(page,'document.querySelector("#library-delete-dialog").open');
+  await evaluate(page,'document.querySelector("#library-delete-confirm").click()');
+  await until(page,'!document.querySelector("#library-delete-dialog").open');
+  await noTreePath('文献');
+  assert.equal(await folderExists('文献'),false,'Deleting a folder must remove nested archives too');
+  assert.equal(await evaluate(page,'document.querySelector("#library-save-path").textContent'),'root/default');
+  console.log('PASS VSCode-style folder create, recursive rename and delete');
 };

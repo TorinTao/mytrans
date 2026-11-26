@@ -131,11 +131,15 @@ root
 
 导航支持搜索文件名或文件夹路径、刷新。它位于左侧 **本地** 页签，和 **原文** 并列，点击标签即可切换；打开论文后自动回到原文。
 
+文件夹行悬停时显示 `+` 和 `⋯`：`+` 新建子文件夹，`⋯` 或右键打开操作菜单，可重命名、删除；也可以按 `F2` 重命名、`Delete` 删除。名称直接在树中编辑，`Enter` 确认、`Esc` 取消；删除前会二次确认，并递归删除文件夹内的译文、笔记和原文件。
+
 ![论文树状导航](docs/screenshots/pdf-library-tree.png)
+
+![文件夹操作菜单](docs/screenshots/pdf-library-folder-menu.png)
 
 ![可视化选择保存文件夹](docs/screenshots/pdf-folder-picker.png)
 
-`node test/pdf-test.js --extension --tree` 使用真实 Chromium 文件读写验证默认保存、创建嵌套目录、取消选择、无效名称、指定位置另存、导航恢复、更新原目录、搜索与 **原文 / 本地** 切换。
+`node test/pdf-test.js --extension --tree` 使用真实 Chromium 文件读写验证默认保存、创建嵌套目录、取消选择、无效名称、指定位置另存、导航恢复、更新原目录、搜索、**原文 / 本地** 切换，以及文件夹的新建、行内重命名、递归删除和 `F2` / `Delete` 快捷键。
 
 每个保存版本包含：
 

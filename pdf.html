@@ -63,5 +63,14 @@
     <p id="library-folder-status" role="status">在选中的文件夹内新建。更换保存位置会另存一份，原资料保留。</p>
     <div class="library-folder-footer"><button id="library-folder-default">使用 default</button><button id="library-folder-confirm" class="primary">使用此文件夹</button></div>
   </dialog>
+  <div id="library-tree-menu" class="library-tree-menu" role="menu" aria-label="文件夹操作" hidden></div>
+  <dialog id="library-delete-dialog" aria-labelledby="library-delete-title">
+    <div class="library-heading"><h2 id="library-delete-title">删除文件夹</h2><button id="library-delete-close" aria-label="取消删除">×</button></div>
+    <p>确定删除 <strong id="library-delete-name"></strong>？</p>
+    <p id="library-delete-path" class="quiet"></p>
+    <p class="library-description">文件夹内的译文、笔记和原文件会一起删除，此操作无法撤销。</p>
+    <p id="library-delete-status" role="status"></p>
+    <div class="library-folder-footer"><button id="library-delete-cancel">取消</button><button id="library-delete-confirm">删除</button></div>
+  </dialog>
   <script src="shared.js"></script><script src="pdf-compat.js"></script><script type="module" src="pdf-reader.mjs"></script>
 </body></html>

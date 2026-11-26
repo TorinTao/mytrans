@@ -50,9 +50,20 @@ body.resizing-panes,body.resizing-panes * { cursor:col-resize !important; user-s
 .translated-block { margin:0 0 20px; line-height:1.95; font-size:15px; overflow-wrap:anywhere; white-space:pre-wrap; font-weight:400; }
 .translated-block.title { font-size:25px; line-height:1.5; font-weight:650; margin:0 0 32px; }
 .translated-block.heading { font-size:17px; line-height:1.6; font-weight:650; margin:28px 0 14px; }
-.original-block { margin:22px 0; padding:0; background:#fff; }
-.original-block canvas { display:block; max-width:100%; height:auto; margin:auto; }
+.original-block { position:relative; margin:22px 0; padding:0; background:#fff; }
+.original-block canvas { display:block; max-width:100%; height:auto; margin:auto; cursor:zoom-in; }
+.original-block canvas:focus-visible { outline:2px solid var(--pink-strong); outline-offset:3px; }
+.original-block::after { content:'点击放大'; position:absolute; top:8px; right:8px; padding:3px 7px; border-radius:5px; background:#2b2a33cc; color:#fff; font-size:10px; line-height:1.5; opacity:0; pointer-events:none; transition:opacity .15s; }
+.original-block:hover::after,.original-block:focus-within::after { opacity:1; }
 .original-block figcaption { font-size:10px; color:var(--muted); margin-top:5px; }
+#figure-dialog { width:auto; max-width:96vw; max-height:94vh; padding:0; color:var(--text); background:white; border:1px solid var(--line); border-radius:14px; box-shadow:0 24px 80px #2b2a3340; }
+#figure-dialog::backdrop { background:#1f1c2859; }
+.figure-heading { display:flex; align-items:center; gap:16px; padding:12px 16px; border-bottom:1px solid var(--line); }
+.figure-heading strong { flex:1; font-size:13px; }
+#figure-close { border:0; padding:0 6px; height:28px; background:transparent; color:var(--muted); }
+#figure-body { display:flex; align-items:center; justify-content:center; padding:14px; overflow:auto; }
+#figure-body canvas { display:block; max-width:calc(96vw - 28px); max-height:calc(94vh - 96px); width:auto; height:auto; background:white; }
+.figure-hint { margin:0; padding:0 16px 12px; font-size:10px; color:var(--muted); text-align:right; }
 .source-text { color:var(--muted); }
 .inline-math { display:inline-block; vertical-align:middle; max-width:100%; height:auto; }
 #pdf-url { flex:1; height:40px; padding:0 12px; border:1px solid var(--line-strong); border-radius:10px; background:var(--bg); }

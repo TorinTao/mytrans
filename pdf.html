@@ -45,6 +45,11 @@
     <div class="note-body"><div id="note-format" class="note-format" aria-label="笔记格式" hidden><button type="button" data-command="bold" title="粗体">B</button><button type="button" data-command="italic" title="斜体">I</button><button type="button" data-command="heading" title="标题">H</button><button type="button" data-command="list" title="列表">•</button><button type="button" data-command="quote" title="引用">❝</button><button type="button" data-command="code" title="代码块">&lt;/&gt;</button></div><div id="note-preview" class="note-markdown note-live" contenteditable="false" spellcheck="true" aria-label="笔记"></div><textarea id="note-editor" maxlength="20000" spellcheck="false" hidden></textarea></div>
     <div class="note-footer"><span id="note-save" role="status">已保存</span><button id="note-retry" hidden>重试保存</button><button id="note-source" class="note-source-toggle" type="button" aria-pressed="false" title="切换 Markdown 源码" hidden>Markdown</button><button id="note-delete">删除</button><button id="note-edit">编辑</button><button id="note-done" hidden>完成</button></div>
   </aside>
+  <dialog id="figure-dialog" aria-labelledby="figure-title">
+    <div class="figure-heading"><strong id="figure-title">原文图表</strong><button id="figure-close" aria-label="关闭图表">×</button></div>
+    <div id="figure-body"></div>
+    <p class="figure-hint">点击图表或按 Esc 关闭</p>
+  </dialog>
   <dialog id="library-dialog" aria-labelledby="library-title">
     <div class="library-heading"><h2 id="library-title">本地资料</h2><button id="library-close" aria-label="关闭本地资料">×</button></div>
     <div class="library-folder"><span id="library-directory">尚未选择目录</span><button id="library-connect" hidden>连接目录</button><button id="library-choose">选择目录</button></div>

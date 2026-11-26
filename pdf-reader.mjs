@@ -142,6 +142,16 @@ function pruneStartSections(keep) {
 function needsPageCanvas(data) {
   return data.layout.blocks.some(block=>block.kind==='original' || block.maths?.length) || !!data.layout.supplements?.length;
 }
+function openFigure(source) {
+  const dialog=$('figure-dialog'),body=$('figure-body');
+  if(!source?.width || !source?.height)return;
+  const copy=document.createElement('canvas');
+  copy.width=source.width;copy.height=source.height;
+  copy.getContext('2d').drawImage(source,0,0);
+  copy.setAttribute('aria-label','放大的原文图表');
+  body.replaceChildren(copy);
+  if(!dialog.open)dialog.showModal();
+}
 async function preparePageCrops(data) {
   if(data.crops) return data.crops;
   if(data.cropPromise) return data.cropPromise;
@@ -208,7 +218,10 @@ async function renderPageResult(number,data) {
     if(block.kind==='original') {
       const figure=document.createElement('figure');figure.className='original-block';figure.dataset.blockId=block.id;
       const image=crops?.get(block.id);
-      if(image) figure.append(image);
+      if(image) {
+        image.tabIndex=0;image.setAttribute('role','button');image.setAttribute('aria-label','查看放大的原文图表');
+        figure.append(image);
+      }
       else {const note=document.createElement('p');note.className='empty-result';note.textContent='图表暂无法显示';figure.append(note);}
       fragment.append(figure);
     } else {
@@ -257,6 +270,7 @@ async function showPage(number) {
 }
 async function openDocument(source, title, archive=null) {
   const version=++documentVersion;++operation;clearSelection();
+  if($('figure-dialog').open)$('figure-dialog').close();
   summaryQueued=false;summaryLoading=false;summaryProgress='';documentSummary='';
   const openingOperation=operation;
   pdfNotes.reset();
@@ -602,6 +616,19 @@ async function translateSelection() {
   finally { if(version===documentVersion && selectionId===selectionVersion) {$('selection-translate').disabled=false;positionSelection();} }
 }
 
+$('translation').addEventListener('click',event=>{
+  const figure=event.target.closest('.original-block');
+  if(figure) openFigure(figure.querySelector('canvas'));
+});
+$('translation').addEventListener('keydown',event=>{
+  if((event.key==='Enter'||event.key===' ') && event.target.matches('.original-block canvas')) {
+    event.preventDefault();openFigure(event.target);
+  }
+});
+$('figure-close').onclick=()=>$('figure-dialog').close();
+$('figure-dialog').addEventListener('click',event=>{if(event.target===$('figure-dialog'))$('figure-dialog').close();});
+$('figure-body').addEventListener('click',()=>$('figure-dialog').close());
+$('figure-dialog').addEventListener('close',()=>$('figure-body').replaceChildren());
 $('tab-source').onclick=()=>showLeftView('source');
 $('tab-local').onclick=()=>showLeftView('local');
 $('open-file').onclick=()=>$('file').click();

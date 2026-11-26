@@ -286,7 +286,14 @@ async function main(){
      return a.length===c.length && a.every((v,i)=>v===c[i]);
    })()`);
    assert.ok(samePixels,'Protected figure must be copied pixel-for-pixel');
-   console.log('PASS original-region pixel equality:',name);
+   const originalSize=await evaluate(page,`(()=>{const c=document.querySelector('.translation-page[data-page-number="3"] .original-block canvas');return {w:c.width,h:c.height};})()`);
+   await evaluate(page,`document.querySelector('.translation-page[data-page-number="3"] .original-block canvas').click()`);
+   await until(page,'document.querySelector("#figure-dialog").open && document.querySelector("#figure-body canvas")');
+   assert.deepEqual(await evaluate(page,`(()=>{const c=document.querySelector("#figure-body canvas");return {w:c.width,h:c.height};})()`),originalSize,'Zoomed figure must keep the full crop resolution');
+   await screenshot('pdf-figure-zoom');
+   await evaluate(page,'document.querySelector("#figure-close").click()');
+   assert.equal(await evaluate(page,'document.querySelector("#figure-dialog").open'),false,'Figure lightbox must close cleanly');
+   console.log('PASS original-region pixel equality and figure zoom:',name);
    if(!real && name==='attention') {
     // Stop must discard a delayed response, and preserve earlier completed pages.
     await jump(4);delayNext=true;

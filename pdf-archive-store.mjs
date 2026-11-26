@@ -60,6 +60,7 @@ export function validateSnapshot(value) {
   if(!Number.isInteger(value.pageNumber) || value.pageNumber<1 || value.pageNumber>value.totalPages || !['translation','summary','notes'].includes(value.tab))fail();
   if(value.scrollOffset!==undefined && (!Number.isFinite(value.scrollOffset) || value.scrollOffset < -1 || value.scrollOffset > 1))fail();
   if(value.targetLang!==undefined && (typeof value.targetLang!=='string' || !value.targetLang.trim() || value.targetLang.length>100))fail();
+  if(value.summary!==undefined && (typeof value.summary!=='string' || value.summary.length>100000))fail();
   const pageIds=new Set(),noteIds=new Set();
   const box=b=>b && ['x','y','w','h'].every(k=>Number.isFinite(b[k]) && Math.abs(b[k])<100000) && b.w>=0 && b.h>=0;
   for(const page of value.pages) {

@@ -54,7 +54,7 @@ module.exports=async function testAutomaticTranslation({page,evaluate,until,go,c
       layout.blocks.forEach((b,i)=>b.id||='b'+i);
       pages.push({number:n,layout,translations:Object.fromEntries(layout.blocks.filter(b=>b.kind==='text').map(b=>[b.id,'已保存：'+b.text])),summary:'已保存的小结',complete:true});
     }
-    window.autoSnapshot={schema:'context-translate-archive',version:1,documentId,title:'自动翻译恢复测试',totalPages:pdf.numPages,pageNumber:5,scrollOffset:.2,tab:'notes',savedAt:Date.now(),targetLang:'中文（简体）',context:{topic:'已保存语境',glossary:{}},pages,notes:[]};
+    window.autoSnapshot={schema:'context-translate-archive',version:1,documentId,title:'自动翻译恢复测试',totalPages:pdf.numPages,pageNumber:5,scrollOffset:.2,tab:'notes',savedAt:Date.now(),targetLang:'中文（简体）',summary:'已保存的全文小结',context:{topic:'已保存语境',glossary:{}},pages,notes:[]};
     await pdf.destroy();
     const partial=structuredClone(window.autoSnapshot),p=partial.pages[4];
     window.missingBlock=p.layout.blocks.find(b=>b.kind==='text');delete p.translations[window.missingBlock.id];p.complete=false;
@@ -77,6 +77,7 @@ module.exports=async function testAutomaticTranslation({page,evaluate,until,go,c
   assert.deepEqual(added[0].blocks,[{id:missing.id,text:missing.text}]);
   assert.equal(await evaluate(page,'document.querySelector("#page-number").value'),'5');
   assert.equal(await evaluate(page,'document.querySelector("#tab-notes").getAttribute("aria-selected")'),'true');
+  assert.equal((await evaluate(page,'document.querySelector("#summary").textContent')).trim(),'已保存的全文小结');
   console.log('PASS archive reopening translates only the missing paragraph and preserves the active page/tab');
 
   await evaluate(page,`(async()=>{const lib=await import('/pdf-archive-store.mjs');await lib.saveArchive(window.autoRoot,{...window.autoSnapshot,savedAt:Date.now()},window.autoSource,async()=>{});await chrome.storage.local.set({apiKey:''});})()`);

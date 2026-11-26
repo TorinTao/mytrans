@@ -1,5 +1,6 @@
 import { PDFDocument } from './vendor/pdf-lib/pdf-lib.mjs';
 import { writeFile } from './pdf-archive-store.mjs';
+import { renderNoteMarkdown } from './pdf-notes.mjs';
 
 const escape=text=>String(text).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const blobOf=(canvas,type='image/png',quality)=>new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('无法生成页面图像')),type,quality));
@@ -62,6 +63,11 @@ export async function exportReadingFiles(folder,snapshot,sourcePdf,onProgress=()
   const completed=snapshot.pages.filter(p=>p.complete).length;
   const html=[`<h1>${escape(snapshot.title)}</h1><p class="meta">已完成 ${completed} / ${snapshot.totalPages} 页；未完成部分保留原文。</p>`];
   const markdown=[`# ${snapshot.title}\n\n已完成 ${completed} / ${snapshot.totalPages} 页；未完成部分保留原文。`];
+  if(snapshot.summary?.trim()) {
+    const host=document.createElement('div');renderNoteMarkdown(snapshot.summary,host);
+    html.push(`<aside class="document-summary"><h2>全文小结</h2>${host.innerHTML}</aside>`);
+    markdown.push(`## 全文小结\n\n${snapshot.summary}`);
+  }
   const saved=new Map(snapshot.pages.map(p=>[p.number,p]));
   for(let number=1;number<=snapshot.totalPages;number++) {
     onProgress(`正在导出第 ${number} / ${snapshot.totalPages} 页…`);
@@ -98,7 +104,6 @@ export async function exportReadingFiles(folder,snapshot,sourcePdf,onProgress=()
       html.push('<details><summary>作者、注释与页脚</summary>');markdown.push('\n### 作者、注释与页脚');
       for(const box of record.layout.supplements){const image=crop(canvas,box,2),a=await asset(image);html.push(a.html);markdown.push(a.md);await pages.image(image);image.width=image.height=1;}html.push('</details>');
     }
-    if(record?.summary) {html.push(`<aside><h3>本页小结</h3><p>${escape(record.summary)}</p></aside>`);markdown.push('### 本页小结\n\n'+record.summary);}
     html.push('</section>');canvas.width=canvas.height=1;
     await new Promise(resolve=>setTimeout(resolve,0));
   }

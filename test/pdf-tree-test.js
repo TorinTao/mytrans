@@ -2,8 +2,8 @@ const assert=require('node:assert/strict');
 module.exports=async function testLibraryTree({page,evaluate,until,go,translate,screenshot,calls}) {
   await go('attention');await translate();
   await evaluate(page,'document.querySelector("#tab-summary").click()');
-  await until(page,'document.querySelector("#stop").hidden');
-  const summary=await evaluate(page,'document.querySelector("#summary").textContent');
+  await until(page,'document.querySelector("#status").textContent==="全文小结已生成"',120000);
+  const summary=(await evaluate(page,'document.querySelector("#summary").textContent')).trim();
   const note='# 资料导航笔记\n\n这篇论文随文件夹一起保存。';
   await evaluate(page,`document.querySelector('#tab-notes').click();const editor=document.querySelector('#document-note-editor');editor.value=${JSON.stringify(note)};editor.dispatchEvent(new Event('input'));`);
   await until(page,'document.querySelector("#document-note-save").textContent==="已保存"');
@@ -23,7 +23,7 @@ module.exports=async function testLibraryTree({page,evaluate,until,go,translate,
   await manager();assert.equal(await evaluate(page,'document.querySelector("#library-save-path").textContent'),'root/default');await save();
   const defaultPath=await evaluate(page,'document.querySelector("#library-tree .library-tree-file").dataset.path');
   assert.ok(defaultPath.startsWith('default/'));
-  const archive=await evaluate(page,`(async()=>{const index=await import('/pdf-directory-index.mjs'),lib=await import('/pdf-archive-store.mjs');const e=(await index.indexPdfDirectory(window.treeRoot)).entries.find(e=>e.kind==='archive');window.treeArchive=e;const data=await lib.readArchive(e);return {summary:data.snapshot.pages[0].summary,note:data.snapshot.notes.find(n=>n.kind==='document').markdown,translated:data.snapshot.pages[0].complete};})()`);
+  const archive=await evaluate(page,`(async()=>{const index=await import('/pdf-directory-index.mjs'),lib=await import('/pdf-archive-store.mjs');const e=(await index.indexPdfDirectory(window.treeRoot)).entries.find(e=>e.kind==='archive');window.treeArchive=e;const data=await lib.readArchive(e);return {summary:data.snapshot.summary,note:data.snapshot.notes.find(n=>n.kind==='document').markdown,translated:data.snapshot.pages[0].complete};})()`);
   assert.deepEqual(archive,{summary,note,translated:true});
   console.log('PASS unspecified destination saves the complete paper bundle under root/default');
 
@@ -50,7 +50,7 @@ module.exports=async function testLibraryTree({page,evaluate,until,go,translate,
   await evaluate(page,`[...document.querySelectorAll('#library-tree .library-tree-file')].find(b=>b.dataset.path===${JSON.stringify(nestedPath)}).click()`);
   await until(page,'document.querySelector("#document-title").textContent==="attention.pdf" && !document.querySelector("#library-sidebar-refresh").disabled');
   assert.equal(await evaluate(page,'document.querySelector("#document-note-editor").value'),note);
-  assert.equal(await evaluate(page,'document.querySelector("#summary").textContent'),summary);
+  assert.equal((await evaluate(page,'document.querySelector("#summary").textContent')).trim(),summary);
   assert.ok(await evaluate(page,'document.querySelectorAll("#translation .translated-block").length>0'));
   assert.equal(await evaluate(page,'document.querySelector("#library-save-path").textContent'),'root/folder1/folder1.2');
   assert.equal(await evaluate(page,'document.querySelector("#library-tree [aria-current=true]").dataset.path'),nestedPath);

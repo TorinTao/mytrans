@@ -36,7 +36,7 @@ export function createPdfLibrary({capture,restore,openPdf,available}) {
       if(entry.kind==='archive') {const archive=await readArchive(entry);await restore(archive);savePath=parentPath(entry.path);}
       else await openPdf(await entry.file.getFile(),entry.title);
       currentPath=entry.path;expandTo(parentPath(entry.path));navigation();
-      message('已打开，译文、小结与笔记随论文一起显示。');if(dialog.open)dialog.close();
+      message('已打开，译文、全文小结与笔记随论文一起显示。');if(dialog.open)dialog.close();
       if(innerWidth<=1100)sidebar(false);
     }
     catch(error){message(error.name==='NotFoundError'?'文件已移动或删除，请刷新目录索引。':error.name==='NotAllowedError'?'目录访问权限已失效，请重新连接目录。':error.message||'无法读取此资料',true);}
@@ -112,7 +112,7 @@ export function createPdfLibrary({capture,restore,openPdf,available}) {
       const existing=entries.find(e=>e.kind==='archive' && e.path===currentPath && parentPath(e.path)===destination && e.index.documentId===snapshot.documentId)?.folder;
       const saved=await saveArchive(target,snapshot,source,folder=>exportReadingFiles(folder,snapshot,pdf,message),message,existing);
       if(currentId===snapshot.documentId){currentPath=(destination?destination+'/':'')+saved.folder.name;expandTo(destination);}
-      message('已保存到本地 '+displayPath(destination)+'。点击导航中的论文可恢复译文、小结与笔记。');
+      message('已保存到本地 '+displayPath(destination)+'。点击导航中的论文可恢复译文、全文小结与笔记。');
     }catch(error){message('保存失败：'+(error.message||'请检查目录权限和可用空间'),true);}
     finally{await refresh().catch(()=>{});working=false;controls();}
   };

@@ -30,7 +30,7 @@ export function renderLibraryTree(host,{folders=[],entries=[],rootName='root',se
       const button=document.createElement('button');button.type='button';button.className='library-tree-file';button.dataset.path=entry.path;button.dataset.kind=entry.kind;button.disabled=disabled;
       button.title=entry.title+'\nroot/'+entry.path;button.setAttribute('aria-current',String(currentPath===entry.path));
       const title=document.createElement('span');title.textContent=entry.title;
-      const meta=document.createElement('small');meta.textContent=entry.kind==='archive'?'译文 · 小结 · 笔记':'PDF';
+      const meta=document.createElement('small');meta.textContent=entry.kind==='archive'?'译文 · 全文小结 · 笔记':'PDF';
       button.append(title,meta);button.onclick=()=>onOpen(entry);details.append(button);
     }
     return details;

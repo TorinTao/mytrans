@@ -38,14 +38,14 @@ async function main(){
    let body='';for await(const chunk of req)body+=chunk;
    try {
     const msg=JSON.parse(body),payload=JSON.parse(msg.messages.at(-1).content);
-    calls.push({task:payload.task,blocks:payload.blocks||[],page:payload.page});
+    calls.push({task:payload.task,blocks:payload.blocks||[],page:payload.page,scope:payload.scope,pages:payload.pages,chars:payload.text?.length||0,references:/References|Bibliography/.test(payload.text||'')});
     if(delayNext){delayNext=false;await sleep(1400);}
     if(failNext){failNext=false;throw new Error('API 429：测试限流');}
     let content;
     if(real) content=await sandbox.callChat(msg.messages,msg);
     else if(payload.task==='paper-context')content=JSON.stringify({topic:'机器学习论文',glossary:{attention:'注意力',Transformer:'Transformer'}});
     else if(payload.task==='translate')content=JSON.stringify({translations:Object.fromEntries(payload.blocks.map(b=>[b.id,'译文：'+b.text]))});
-    else if(payload.task==='summary')content=JSON.stringify({summary:'本页介绍模型方法，结合论文语境说明其作用。'});
+    else if(payload.task==='summary')content=JSON.stringify({summary:'本文提出了一种基于注意力的序列转换模型，覆盖方法、实验与结论。'});
     else content='划词译文：'+(longSelection?payload.selection.repeat(50):payload.selection);
     res.setHeader('Content-Type','application/json');res.end(JSON.stringify(req.url.endsWith('/completions')?{choices:[{message:{content}}]}:{ok:true,content}));
    }catch(e){res.end(JSON.stringify({ok:false,error:e.message}));}return;
@@ -123,22 +123,25 @@ async function main(){
   if(process.argv.includes('--ux')) {
     assert.ok(extension && !real);
     await go('attention');delayNext=true;
-    await evaluate(page,'document.querySelector("#translate-all").click()');
+    await evaluate(page,'document.querySelector("#translate-page").click()');
     await until(page,'!document.querySelector("#stop").hidden');
-    await evaluate(page,'document.querySelector("#page-number").value=2;document.querySelector("#page-number").dispatchEvent(new Event("change"))');
-    await until(page,'document.querySelector("#source-page")?.dataset.pageNumber==="2" && document.querySelector("#source-page .textLayer span")');
     await evaluate(page,'document.querySelector("#tab-summary").click()');
     assert.match(await evaluate(page,'document.querySelector("#summary").textContent'),/翻译完成后/);
-    await until(page,'document.querySelector("#status").textContent==="本页小结已生成"',120000);
-    const translateCalls=calls.filter(c=>c.task==='translate');
-    assert.ok(translateCalls[1].blocks.some(b=>b.text.includes('Recurrent neural networks')), 'Current reading page should be translated next');
-    assert.equal(calls.filter(c=>c.task==='summary').at(-1).page,2);
+    await until(page,'document.querySelector("#status").textContent==="全文小结已生成"',120000);
+    const summaryCalls=calls.filter(c=>c.task==='summary');
+    assert.equal(summaryCalls.length,1);
+    assert.equal(summaryCalls[0].scope,'document');
+    assert.equal(summaryCalls[0].page,undefined);
+    assert.ok(summaryCalls[0].chars>5000,'Full-paper summary must read the whole body, not the current page');
+    assert.equal(summaryCalls[0].references,false,'Full-paper summary must stop before the reference list');
+    assert.equal(summaryCalls[0].pages,15);
+    const firstSummary=await evaluate(page,'document.querySelector("#summary").textContent');
+    assert.ok(firstSummary.length>15);
     await evaluate(page,'document.querySelector("#page-number").value=3;document.querySelector("#page-number").dispatchEvent(new Event("change"))');
-    await until(page,'document.querySelector("#source-page")?.dataset.pageNumber==="3" && document.querySelector("#summary button")');
-    await evaluate(page,'document.querySelector("#summary button").click()');
-    await until(page,'document.querySelector("#status").textContent==="本页小结已生成"');
-    assert.equal(calls.filter(c=>c.task==='summary').at(-1).page,3);
-    console.log('PASS current-page translation priority, queued summary and summary action after page changes');
+    await until(page,'document.querySelector("#source-page")?.dataset.pageNumber==="3"');
+    assert.equal(await evaluate(page,'document.querySelector("#summary").textContent'),firstSummary);
+    assert.equal(calls.filter(c=>c.task==='summary').length,1,'Changing pages must not regenerate a full-paper summary');
+    console.log('PASS queued full-paper summary reuses the document text and stays stable across pages');
     assert.equal(errors.length,0,errors.join('\n'));return;
   }
   for(const name of ['attention','bert']) {
@@ -176,10 +179,12 @@ async function main(){
    console.log('PASS all-page graphics exclusion:',name,report.length,'pages;',report.map(r=>`${r.page}:${r.text}/${r.original}`).join(' '));
    await translate();console.log('PASS contextual page translation:',name);
    await screenshot(`pdf-${name}-${real?'real':'mock'}`);
-   await evaluate(page,'document.querySelector("#tab-summary").click()');await until(page,'document.querySelector("#stop").hidden',240000);
+   await evaluate(page,'document.querySelector("#tab-summary").click()');await until(page,'document.querySelector("#status").textContent==="全文小结已生成"',240000);
    assert.ok(await evaluate(page,'document.querySelector("#summary").textContent.length>15'));
    assert.equal(await evaluate(page,'document.querySelector("#status").classList.contains("error")'),false);
-   console.log('PASS contextual page summary:',name);
+   const summaryCall=calls.filter(c=>c.task==='summary').at(-1);
+   assert.equal(summaryCall.scope,'document');assert.ok(summaryCall.chars>5000);assert.equal(summaryCall.references,false);
+   console.log('PASS contextual full-paper summary:',name);
    // Releasing a PDF selection automatically translates it without a button click.
    const selectionsBefore=calls.filter(c=>c.task==='selection').length;
    await evaluate(page,`(()=>{const spans=[...document.querySelectorAll('#source-page .textLayer span')].filter(s=>s.textContent.length>20);const range=document.createRange();const first=spans.findIndex(s=>/The dominant|We introduce/.test(s.textContent));const index=Math.max(0,first);range.setStartBefore(spans[index]);range.setEndAfter(spans[Math.min(index+4,spans.length-1)]);const sel=getSelection();sel.removeAllRanges();sel.addRange(range);const source=document.querySelector('#source-page');source.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));source.dispatchEvent(new KeyboardEvent('keyup',{key:'Shift',bubbles:true}));})()`);

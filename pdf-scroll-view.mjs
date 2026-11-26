@@ -41,7 +41,7 @@ export function createPdfScrollView({pdfjs,container,scroller,getPageData,onChan
       try {
         const data=await getPageData(slot.number);if(stale())return;
         const viewport=data.page.getViewport({scale:renderWidth/data.viewport.width});
-        const canvas=document.createElement('canvas'),ratio=Math.min(2,devicePixelRatio||1);
+        const canvas=document.createElement('canvas'),ratio=Math.min(3,Math.max(2,devicePixelRatio||1));
         canvas.width=Math.ceil(viewport.width*ratio);canvas.height=Math.ceil(viewport.height*ratio);slot.canvas=canvas;
         const task=data.page.render({canvasContext:canvas.getContext('2d'),viewport,transform:[ratio,0,0,ratio,0,0],annotationMode:pdfjs.AnnotationMode.DISABLE});slot.task=task;
         await task.promise;if(stale())return;

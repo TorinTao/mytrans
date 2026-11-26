@@ -101,6 +101,7 @@ async function getPageData(number) {
   try { return await promise; }
   catch (error) { if (version === documentVersion) pages.delete(number); throw error; }
 }
+const rasterRatio=()=>Math.min(3,Math.max(2,devicePixelRatio||1));
 function cropOriginal(block, canvas, viewport) {
   const scale=canvas.width/viewport.width;
   const x=Math.max(0,Math.floor(block.x*scale)), y=Math.max(0,Math.floor(block.y*scale));
@@ -148,9 +149,9 @@ async function preparePageCrops(data) {
     let canvas=null,owned=false;
     if(renderedPage===data.page.pageNumber && currentCanvas) canvas=currentCanvas;
     else {
-      const viewport=data.page.getViewport({scale:1});
-      canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
-      const task=data.page.render({canvasContext:canvas.getContext('2d'),viewport,annotationMode:pdfjs.AnnotationMode.DISABLE});
+      const viewport=data.page.getViewport({scale:1}),ratio=rasterRatio();
+      canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width*ratio);canvas.height=Math.ceil(viewport.height*ratio);
+      const task=data.page.render({canvasContext:canvas.getContext('2d'),viewport,transform:[ratio,0,0,ratio,0,0],annotationMode:pdfjs.AnnotationMode.DISABLE});
       await task.promise;owned=true;
     }
     const crops=new Map();

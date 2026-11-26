@@ -81,29 +81,35 @@ export async function exportReadingFiles(folder,snapshot,sourcePdf,onProgress=()
       const name=`p${number}-${assetIndex++}.png`;await writeFile(assets,name,await blobOf(image));
       return {html:`<img src="图像/${name}" alt="原文保留区域">`,md:`![原文保留区域](图像/${name})`};
     };
+    let supplementsRendered=false;
+    const renderSupplements=async()=>{
+      if(supplementsRendered || !record?.layout.supplements?.length || !Object.keys(record.translations).length)return;
+      supplementsRendered=true;
+      html.push('<details><summary>作者、注释与页脚</summary>');markdown.push('\n### 作者、注释与页脚');
+      for(const box of record.layout.supplements){const image=crop(canvas,box,2),a=await asset(image);html.push(a.html);markdown.push(a.md);await pages.image(image);image.width=image.height=1;}html.push('</details>');
+    };
     if(!record || !Object.keys(record.translations).length) {
       const a=await asset(canvas);html.push(a.html);markdown.push(a.md);await pages.image(canvas);
     } else for(const block of record.layout.blocks) {
       const translated=block.kind==='text'?record.translations[block.id]:null;
       if(!translated) {
-        const image=crop(canvas,block,2),a=await asset(image);html.push(a.html);markdown.push(a.md);await pages.image(image);image.width=image.height=1;continue;
+        const image=crop(canvas,block,2),a=await asset(image);html.push(a.html);markdown.push(a.md);await pages.image(image);image.width=image.height=1;
+      } else {
+        let end=0,h='',md='';const maths=new Map();
+        for(const match of translated.matchAll(/⟦M\d+⟧/g)) {
+          h+=escape(translated.slice(end,match.index));md+=translated.slice(end,match.index);
+          const box=block.maths.find(m=>m.token===match[0]);
+          if(!box)throw new Error('公式位置缺失，无法导出此页');
+          const image=crop(canvas,box,2),a=await asset(image);maths.set(match[0],image);
+          h+=a.html.replace('<img','<img class="math"');md+=a.md;end=match.index+match[0].length;
+        }
+        h+=escape(translated.slice(end));md+=translated.slice(end);
+        const tag=block.role==='title'?'h1':block.role==='heading'?'h3':'p';html.push(`<${tag}>${h}</${tag}>`);markdown.push((tag==='h1'?'### ':tag==='h3'?'#### ':'')+md);
+        await pages.paragraph(translated,block.role,maths);for(const image of maths.values())image.width=image.height=1;
       }
-      let end=0,h='',md='';const maths=new Map();
-      for(const match of translated.matchAll(/⟦M\d+⟧/g)) {
-        h+=escape(translated.slice(end,match.index));md+=translated.slice(end,match.index);
-        const box=block.maths.find(m=>m.token===match[0]);
-        if(!box)throw new Error('公式位置缺失，无法导出此页');
-        const image=crop(canvas,box,2),a=await asset(image);maths.set(match[0],image);
-        h+=a.html.replace('<img','<img class="math"');md+=a.md;end=match.index+match[0].length;
-      }
-      h+=escape(translated.slice(end));md+=translated.slice(end);
-      const tag=block.role==='title'?'h1':block.role==='heading'?'h3':'p';html.push(`<${tag}>${h}</${tag}>`);markdown.push((tag==='h1'?'### ':tag==='h3'?'#### ':'')+md);
-      await pages.paragraph(translated,block.role,maths);for(const image of maths.values())image.width=image.height=1;
+      if(number===1 && block.role==='title')await renderSupplements();
     }
-    if(record?.layout.supplements?.length && Object.keys(record.translations).length) {
-      html.push('<details><summary>作者、注释与页脚</summary>');markdown.push('\n### 作者、注释与页脚');
-      for(const box of record.layout.supplements){const image=crop(canvas,box,2),a=await asset(image);html.push(a.html);markdown.push(a.md);await pages.image(image);image.width=image.height=1;}html.push('</details>');
-    }
+    await renderSupplements();
     html.push('</section>');canvas.width=canvas.height=1;
     await new Promise(resolve=>setTimeout(resolve,0));
   }

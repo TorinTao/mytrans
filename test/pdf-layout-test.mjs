@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { analyzeLayout, validateTranslations, parseObject } from '../pdf-layout.mjs';
+import { analyzeLayout, graphicsRegions, validateTranslations, parseObject } from '../pdf-layout.mjs';
+import { OPS, Util } from '../vendor/pdfjs/build/pdf.mjs';
 const viewport={width:600,height:800,scale:1,rotation:0,transform:[1,0,0,-1,0,800]};
 const item=(str,x,y,w,fontName='body')=>({str,width:w,height:10,fontName,transform:[10,0,0,10,x,800-y]});
 const content=items=>({items,styles:{body:{ascent:.85},math:{ascent:.85}}});
@@ -26,6 +27,19 @@ test('Two-column paragraphs do not concatenate across the gutter',()=>{
  const items=[];for(let n=0;n<8;n++){items.push(item('Left column contains ordinary prose.',50,100+n*14,240),item('Right column contains other prose.',310,100+n*14,240));}
  const data=analyzeLayout(content(items),viewport,[],names);assert.equal(data.twoColumns,true);
  assert.ok(data.blocks.filter(b=>b.kind==='text').every(b=>!(b.text.includes('Left')&&b.text.includes('Right'))));
+});
+test('Clipped graphics far outside the page never become a protected crop',()=>{
+ const lib={OPS,Util};
+ const ops={fnArray:[
+   OPS.transform,OPS.paintImageXObject,
+   OPS.transform,OPS.paintImageXObject
+ ],argsArray:[
+   [200,0,0,100,50,100],['inside',0],
+   [1000,0,0,400,45,-28],['clipped',0]
+ ]};
+ const regions=graphicsRegions(ops,viewport,lib);
+ assert.equal(regions.length,1);
+ assert.ok(regions[0].x>=0&&regions[0].y>=0&&regions[0].x+regions[0].w<=viewport.width&&regions[0].y+regions[0].h<=viewport.height);
 });
 test('Scanned and rotated pages fall back to original',()=>{
  assert.equal(analyzeLayout(content([]),viewport,[],names).blocks[0].kind,'original');

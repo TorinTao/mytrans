@@ -149,6 +149,24 @@ async function main(){
    assert.equal(await evaluate(page,'document.querySelectorAll("#translation .translated-block, #translation .original-block").length'),0,'An untranslated page should not duplicate English text and image strips');
    await screenshot(`pdf-${name}-idle`);
    assert.ok(await evaluate(page,'document.querySelector("#source-scroll").scrollWidth<=document.querySelector("#source-scroll").clientWidth'),'PDF should fit without horizontal overflow');
+   if(name==='attention') {
+    const before=await evaluate(page,'(()=>{const p=document.querySelector(".reader-panes").getBoundingClientRect(),d=document.querySelector("#pane-divider").getBoundingClientRect();return {left:document.querySelector("#source-scroll").clientWidth,right:document.querySelector("#result-scroll").clientWidth,divider:d.x,width:p.width};})()');
+    const y=await evaluate(page,'document.querySelector("#pane-divider").getBoundingClientRect().top+180');
+    const x=before.divider+3;
+    await page.send('Input.dispatchMouseEvent',{type:'mousePressed',x,y,button:'left',clickCount:1});
+    await page.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:x-170,y,button:'left',buttons:1});
+    await page.send('Input.dispatchMouseEvent',{type:'mouseReleased',x:x-170,y,button:'left',clickCount:1});
+    await sleep(500);
+    const after=await evaluate(page,'(()=>{const d=document.querySelector("#pane-divider").getBoundingClientRect();return {left:document.querySelector("#source-scroll").clientWidth,right:document.querySelector("#result-scroll").clientWidth,divider:d.x};})()');
+    assert.ok(after.left<before.left-100,'Dragging the divider must narrow the source pane');
+    assert.ok(after.right>before.right+100,'Dragging the divider must widen the translation pane');
+    assert.ok(after.divider<before.divider-100,'The divider must follow the pointer');
+    await until(page,'document.querySelector("#source-scroll").scrollWidth<=document.querySelector("#source-scroll").clientWidth+1',10000);
+    await evaluate(page,'document.querySelector("#pane-divider").dispatchEvent(new MouseEvent("dblclick",{bubbles:true}))');
+    await sleep(500);
+    assert.ok(await evaluate(page,`Math.abs(document.querySelector('#source-scroll').clientWidth-${before.left})<8`),'Double-click should restore the centered split');
+    console.log('PASS draggable pane divider resizes the PDF and translation panes');
+   }
    // Inspect every page using real PDF.js operator lists and text/fonts.
    const report=await evaluate(page,`(async()=>{
     const lib=await import('/vendor/pdfjs/build/pdf.mjs'),engine=await import('/pdf-layout.mjs');

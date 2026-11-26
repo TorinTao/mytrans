@@ -622,5 +622,47 @@ let resizeTimer;
 function resizeReader(){clearSelection();clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>void pdfView.resize().catch(e=>status(e.message,true)),200);}
 window.addEventListener('resize',resizeReader);
 new ResizeObserver(resizeReader).observe($('source-scroll'));
+function setupPaneSplitter(){
+  const panes=document.querySelector('.reader-panes'),divider=$('pane-divider');
+  if(!panes || !divider)return;
+  const key='context-translate:pane-split';
+  let split=.5,dragging=false,frame=0;
+  try { const saved=Number(localStorage.getItem(key)); if(Number.isFinite(saved) && saved>=.2 && saved<=.8) split=saved; } catch {}
+  const edge=()=>Math.min(.4,Math.max(.18,240/Math.max(1,panes.getBoundingClientRect().width)));
+  const clamp=value=>{const limit=edge();return Math.max(limit,Math.min(1-limit,value));};
+  const apply=()=>{panes.style.setProperty('--pane-left',`${(split*100).toFixed(2)}%`);divider.setAttribute('aria-valuenow',String(Math.round(split*100)));};
+  const save=()=>{try { localStorage.setItem(key,split.toFixed(4)); } catch {}};
+  const move=clientX=>{const rect=panes.getBoundingClientRect();if(!rect.width)return;split=clamp((clientX-rect.left)/rect.width);apply();};
+  apply();
+  const end=event=>{
+    if(!dragging)return;
+    dragging=false;cancelAnimationFrame(frame);frame=0;
+    try { if(event?.pointerId!==undefined && divider.hasPointerCapture?.(event.pointerId))divider.releasePointerCapture(event.pointerId); } catch {}
+    document.body.classList.remove('resizing-panes');save();resizeReader();
+  };
+  divider.addEventListener('pointerdown',event=>{
+    if(event.button!==0)return;
+    event.preventDefault();dragging=true;
+    try { divider.setPointerCapture?.(event.pointerId); } catch {}
+    document.body.classList.add('resizing-panes');move(event.clientX);
+  });
+  divider.addEventListener('pointermove',event=>{
+    if(!dragging)return;
+    const x=event.clientX;cancelAnimationFrame(frame);
+    frame=requestAnimationFrame(()=>{frame=0;move(x);});
+  });
+  divider.addEventListener('pointerup',end);
+  divider.addEventListener('pointercancel',end);
+  divider.addEventListener('dblclick',()=>{split=.5;apply();save();resizeReader();});
+  divider.addEventListener('keydown',event=>{
+    if(!['ArrowLeft','ArrowRight','Home'].includes(event.key))return;
+    event.preventDefault();
+    if(event.key==='Home')split=.5;
+    else split=clamp(split+(event.key==='ArrowRight'?1:-1)*(event.shiftKey?.05:.02));
+    apply();save();resizeReader();
+  });
+  window.addEventListener('resize',apply);
+}
+setupPaneSplitter();
 const source=new URLSearchParams(location.search).get('src');
 if(source) { $('pdf-url').value=source;void openDocument(source,source.split('/').at(-1)); }

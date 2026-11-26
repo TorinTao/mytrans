@@ -26,6 +26,9 @@ export function graphicsRegions(operatorList, viewport, lib) {
   };
   const add = (box, image = false) => {
     if (!box || !Object.values(box).every(Number.isFinite)) return;
+    // Clipped backgrounds can report a transform far outside the visible page.
+    // Keeping them would crop the header and body text along with a figure.
+    if (box.x < -8 || box.y < -8 || box.x + box.w > viewport.width + 8 || box.y + box.h > viewport.height + 8) return;
     // Ignore page backgrounds and tiny punctuation-like paths.
     if (!image && box.w > viewport.width * .94 && box.h > viewport.height * .94) return;
     if (!image && box.h <= 5 && box.w >= Math.max(16,box.h*12)) { rules.push({...box,kind:'rule'});return; }

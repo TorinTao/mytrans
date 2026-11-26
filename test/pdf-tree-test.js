@@ -11,8 +11,9 @@ module.exports=async function testLibraryTree({page,evaluate,until,go,translate,
   await evaluate(page,`document.querySelector('#tab-notes').click();const editor=document.querySelector('#document-note-editor');editor.value=${JSON.stringify(note)};editor.dispatchEvent(new Event('input'));`);
   await until(page,'document.querySelector("#document-note-save").textContent==="已保存"');
   const requests=calls.length;
-  await evaluate(page,`(async()=>{window.treeRoot=await (await navigator.storage.getDirectory()).getDirectoryHandle('tree-library',{create:true});window.showDirectoryPicker=async()=>window.treeRoot;document.querySelector('#library-sidebar-choose').click();})()`);
+  await evaluate(page,`(async()=>{window.treeRoot=await (await navigator.storage.getDirectory()).getDirectoryHandle('tree-library',{create:true});window.showDirectoryPicker=async options=>{window.treePickerMode=options?.mode;return window.treeRoot;};document.querySelector('#library-sidebar-choose').click();})()`);
   await until(page,'document.querySelector("#library-root-name").textContent==="tree-library" && !document.querySelector("#library-sidebar-choose").disabled');
+  assert.equal(await evaluate(page,'window.treePickerMode'),'readwrite','The directory picker must request write access for folder management and saving');
   assert.equal(await evaluate(page,'!!document.querySelector("#library-tree details[data-path=default]")'),false,'Navigation must not invent folders before saving');
   assert.equal(await evaluate(page,'(async()=>{try{await window.treeRoot.getDirectoryHandle("default");return true;}catch{return false;}})()'),false,'Navigation must not create folders until saving');
   const manager=async()=>{
@@ -91,7 +92,12 @@ module.exports=async function testLibraryTree({page,evaluate,until,go,translate,
     await until(page,'!!document.querySelector("#library-tree .library-tree-inline")');
     await evaluate(page,`(()=>{const input=document.querySelector('#library-tree .library-tree-inline');input.value=${JSON.stringify(value)};input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));})()`);
   };
+  const inlineConfirm=async value=>{
+    await until(page,'!!document.querySelector("#library-tree .library-tree-inline")');
+    await evaluate(page,`(()=>{const input=document.querySelector('#library-tree .library-tree-inline');input.value=${JSON.stringify(value)};input.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('.library-tree-inline-control').click();})()`);
+  };
   const openFolderMenu=async path=>{
+    await until(page,`!!document.querySelector('summary[data-tree-path=${JSON.stringify(path)}] [data-tree-action="menu"]')`);
     await evaluate(page,`document.querySelector('summary[data-tree-path=${JSON.stringify(path)}] [data-tree-action="menu"]').click()`);
     await until(page,'!document.querySelector("#library-tree-menu").hidden');
   };
@@ -101,7 +107,7 @@ module.exports=async function testLibraryTree({page,evaluate,until,go,translate,
   await evaluate(page,`document.querySelector('summary[data-tree-path=""] [data-tree-action="new-folder"]').click()`);
   await until(page,'!!document.querySelector("#library-tree .library-tree-inline")');
   await screenshot('pdf-library-folder-inline');
-  await inlineCommit('管理');
+  await inlineConfirm('管理');
   await waitTreePath('管理');
   assert.equal(await folderExists('管理'),true,'The new folder must be created on disk');
   assert.equal(await evaluate(page,'document.querySelector("#library-tree-menu").hidden'),true);
@@ -155,6 +161,7 @@ module.exports=async function testLibraryTree({page,evaluate,until,go,translate,
   await inlineCommit('default');
   await until(page,'document.querySelector("#library-status").textContent.includes("已存在同名文件或文件夹")');
   assert.ok(await evaluate(page,'!!document.querySelector("#library-tree .library-tree-inline")'),'A rejected folder name must keep the inline editor open');
+  assert.equal(await evaluate(page,'document.querySelector(".library-tree-inline-error")?.textContent'),'已存在同名文件或文件夹','Folder creation errors must be shown next to the inline editor');
   await evaluate(page,'document.querySelector("#library-tree .library-tree-inline").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');
   await until(page,'!document.querySelector("#library-tree .library-tree-inline")');
 

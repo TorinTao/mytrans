@@ -98,13 +98,15 @@ export function createPdfLibrary({capture,restore,openPdf,available,showSource=(
   function cancelInline() {if(!inline)return;inline=null;navigation();}
   async function commitInline(item,value) {
     if(!inline)return true;
+    item.value=value;
     const name=value.trim();
+    const fail=text=>{message(text,true);if(inline){inline.error=text;navigation();}return false;};
     if(!name) {
       if(item.mode==='create'){inline=null;navigation();return true;}
-      message('名称不能为空',true);return false;
+      return fail('名称不能为空');
     }
     let valid;
-    try {valid=validateFolderName(name);} catch(error){message(error.message,true);return false;}
+    try {valid=validateFolderName(name);} catch(error){return fail(error.message);}
     if(item.mode==='rename' && valid===item.title){inline=null;navigation();return true;}
     working=true;controls();message(item.mode==='create'?'正在新建文件夹…':'正在重命名文件夹…');
     let ok=false;
@@ -114,7 +116,7 @@ export function createPdfLibrary({capture,restore,openPdf,available,showSource=(
       else await renameFolderOnDisk(item.path,valid);
       inline=null;await refresh();ok=true;
       message(item.mode==='create'?'已新建文件夹 '+displayPath((item.parentPath?item.parentPath+'/':'')+valid):'文件夹已重命名');
-    }catch(error){message(error.message||'无法修改本地目录',true);}
+    }catch(error){return fail(error.message||'无法修改本地目录');}
     finally{working=false;controls();}
     return ok;
   }
@@ -221,12 +223,12 @@ export function createPdfLibrary({capture,restore,openPdf,available,showSource=(
     if(working)return;working=true;controls();
     try {
       if(!window.showDirectoryPicker)throw new Error('当前浏览器不支持选择目录，请使用 Chrome 或 Edge');
-      const selected=await window.showDirectoryPicker({id:'context-translate-library',mode:'read'});
+      const selected=await window.showDirectoryPicker({id:'context-translate-library',mode:'readwrite'});
       root=selected;savePath='default';currentPath='';expanded.clear();expandTo('default');$('library-search').value='';$('library-tree-search').value='';await rememberDirectory(root).catch(()=>{});await refresh();message('根目录已连接，未指定保存位置时使用 default。');
     }catch(error){if(error.name!=='AbortError')message(error.message,true);}
     finally{working=false;controls();}
   };
-  $('library-connect').onclick=async()=>{if(working)return;working=true;controls();try{if(await permitted(false,true)){await refresh();message('目录已连接');}else message('未获得目录访问权限，请重新选择或授权目录。',true);}catch(error){message(error.message,true);}finally{working=false;controls();}};
+  $('library-connect').onclick=async()=>{if(working)return;working=true;controls();try{if(await permitted(true,true)){await refresh();message('目录已连接');}else message('未获得读写权限，请重新选择目录并允许编辑文件。',true);}catch(error){message(error.message,true);}finally{working=false;controls();}};
   $('library-search').oninput=renderIndex;$('library-sort').onchange=renderIndex;
   $('library-refresh').onclick=async()=>{if(working)return;working=true;controls();try{await refresh();message('目录索引已刷新');}catch(error){if(error.name!=='AbortError')message(error.message,true);}finally{working=false;controls();}};
   $('library-save').onclick=async()=>{

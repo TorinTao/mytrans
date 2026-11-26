@@ -52,6 +52,54 @@ test('Rotated margin stamps cannot cut through body paragraphs',()=>{
  const data=analyzeLayout(content([stamp,item('The first line of a continuous paragraph',70,200,400),item('and the second line with its complete ending.',70,214,400)]),viewport,[],names);
  assert.equal(data.blocks.filter(b=>b.kind==='text').length,1);assert.ok(data.text.endsWith('complete ending.'));
 });
+test('Inline superscript markers do not protect the line they annotate',()=>{
+ const data=analyzeLayout(content([
+   item('We release RuleChef as open-source software under an Apache 2.0',70,200,400),
+   item('license.',70,211,40),
+   {...item('1',104,207,4),height:7,transform:[7,0,0,7,104,587]}
+ ]),viewport,[],names,{pageNumber:1});
+ assert.equal(data.blocks.filter(b=>b.kind==='original').length,0);
+ assert.match(data.text,/open-source software/);assert.match(data.text,/license/);
+});
+test('Figure captions are not section headings',()=>{
+ const caption={...item('Figure 6: Refinement coordinator prompt. Issued af-',70,200,400),height:12,transform:[12,0,0,12,70,600]};
+ const data=analyzeLayout(content([caption]),viewport,[],names);
+ assert.equal(data.blocks[0].role,'paragraph');
+});
+test('Page numbers and reference years are not section headings',()=>{
+ const data=analyzeLayout(content([
+   item('2013. Rule-based information extraction is dead!',70,200,400),
+   item('100. A leave-one-out pass measures each rule’s',70,220,400),
+   item('35.6 F1), while on the other two criticized classes',70,240,400),
+   item('5.1 Rule system performance',70,260,200)
+ ]),viewport,[],names);
+ assert.deepEqual(data.blocks.map(b=>b.role),['paragraph','paragraph','paragraph','heading']);
+});
+test('A tall inline glyph does not turn a paragraph into a heading',()=>{
+ const body=item('synthesizes a rule set and evaluates the result',70,200,240);
+ const tall={...item('tail',70,200,20),height:20,transform:[20,0,0,20,70,600]};
+ const data=analyzeLayout(content([body,tall]),viewport,[],names);
+ assert.equal(data.blocks.length,1);assert.equal(data.blocks[0].role,'paragraph');
+});
+test('A hyphenated wrapped word stays in prose',()=>{
+ const data=analyzeLayout(content([item('The main contributions of this paper are the fol-',70,200,400),item('lowing:',70,211,34)]),viewport,[],names);
+ assert.equal(data.blocks.filter(b=>b.kind==='original').length,0);
+ assert.equal(data.blocks.length,1);assert.match(data.blocks[0].text,/following:/);
+});
+test('Compound hyphens survive a wrapped line',()=>{
+ const data=analyzeLayout(content([item('Additional experiments on the human-in-the-',70,200,400),item('loop repair process.',70,211,120)]),viewport,[],names);
+ assert.equal(data.blocks.length,1);assert.match(data.blocks[0].text,/human-in-the-loop repair/);
+});
+test('A left-column footnote rule does not swallow right-column body text',()=>{
+ const data=analyzeLayout(content([
+   item('Left column body text with enough words to be ordinary prose.',70,600,240),
+   item('Right column body text with enough words to stay in the reading flow.',306,660,240),
+   {...item('A footnote line with enough words and a marker.',70,660,180),height:8.5,transform:[8.5,0,0,8.5,70,140]},
+   {...item('1',70,654,3),height:5,transform:[5,0,0,5,70,146]}
+ ]),viewport,[{kind:'rule',x:70,y:640,w:220,h:1}],names);
+ assert.match(data.text,/Right column body text/);assert.match(data.text,/Left column body text/);
+ assert.ok(!data.text.includes('A footnote line'));
+});
 test('Footnotes with separate superscript markers are supplementary',()=>{
  const note=item('Equal contribution to this paper is acknowledged.',100,660,350);note.height=8;note.transform[0]=note.transform[3]=8;
  const marker=item('∗',95,656,4);marker.height=5;marker.transform[0]=marker.transform[3]=5;

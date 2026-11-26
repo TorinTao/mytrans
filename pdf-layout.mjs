@@ -106,9 +106,19 @@ export function analyzeLayout(content, viewport, graphics, fontName = () => '', 
   const hasFootnoteMarker=line=>/^[*∗†‡\d]/.test(line.text.trim()) || horizontal.some(i=>/^[*∗†‡\d]{1,2}$/.test(i.text.trim()) && i.h<bodySize*.8 && Math.abs(i.baseline-line.baseline)<9 && i.x>=line.x-20 && i.x<=line.x+5);
   const footnoteRules=rules.filter(r=>r.y>viewport.height*.55 && r.w>viewport.width*.1 && r.w<viewport.width*.65 && lines.some(l=>l.y>r.y && l.y<r.y+30 && l.h<bodySize*.96 && hasFootnoteMarker(l) && ((l.text.match(/[A-Za-z]{2,}/g)||[]).length>=5 || /https?:\/\//.test(l.text))));
   const footnoteTop=footnoteRules.length?Math.min(...footnoteRules.map(r=>r.y)):viewport.height*.94;
+  const footnoteColumn=line=>!footnoteRules.length || footnoteRules.some(r=>line.x<r.x+r.w && line.x+line.w>r.x);
+  const tinyMarker=line=>/^[*∗†‡]$|^\d{1,2}$/.test(line.text.trim()) && line.h<bodySize*.8;
+  const inlineMarker=line=>tinyMarker(line) && lines.some(other=>other!==line && other.h>=bodySize*.8 && other.y<=line.y+line.h && other.y+other.h>=line.y-1 && line.x>=other.x-1 && line.x<=other.x+other.w+4);
+  const textHeight=line=>{const heights=line.parts.map(p=>p.h).sort((a,b)=>a-b);return heights[Math.floor((heights.length-1)/2)]||line.h;};
   for(const line of lines) {
-    line.role=titles.includes(line)?'title':/^abstract[.:]?$/i.test(line.text.trim()) || (/^(?:\d+\.?)+\s+[A-Z]/.test(line.text) && line.text.split(/\s+/).length<13) || (line.h>bodySize*1.1 && line.text.split(/\s+/).length<15)?'heading':'paragraph';
-    line.supplement=(firstPage && abstract && line.y<abstract.y && line.role!=='title') || line.y>=footnoteTop || line.y<20 || /@\S+\./.test(line.text);
+    line.textHeight=textHeight(line);
+    const numbered=line.text.match(/^(\d{1,2}(?:\.\d{1,2})?)\.?\s+[A-Z]/);
+    const sectionLike=numbered && Number(numbered[1].split('.')[0])<=20 && line.text.split(/\s+/).length<13;
+    const caption=/^(?:Figure|Table|Algorithm|Listing)\s+\d+[:.]/i.test(line.text.trim());
+    const shortHeading=line.textHeight>bodySize*1.1 && line.text.split(/\s+/).length<15 && !caption && !/[.,;:]$/.test(line.text.trim());
+    line.role=titles.includes(line)?'title':/^abstract[.:]?$/i.test(line.text.trim()) || sectionLike || shortHeading?'heading':'paragraph';
+    line.inlineMarker=inlineMarker(line);
+    line.supplement=(firstPage && abstract && line.y<abstract.y && line.role!=='title') || (line.y>=footnoteTop && footnoteColumn(line)) || line.y<20 || /@\S+\./.test(line.text) || line.inlineMarker;
   }
   const readingLines=lines.filter(l=>!l.supplement);
   const protectedBoxes=graphics.filter(g=>g.kind!=='rule');
@@ -165,11 +175,12 @@ export function analyzeLayout(content, viewport, graphics, fontName = () => '', 
     // This catches short author-year endings such as "et al., 2020)." that are
     // mostly punctuation and digits rather than letters.
     const followsProse=line.role==='paragraph' && readingLines.some(other=>other!==line && !other.maths?.length && other.y<line.y && line.y-(other.y+other.h)<Math.min(9,line.h*.45) && Math.abs(other.x-line.x)<18 && (other.text.match(/[A-Za-zÀ-ÖØ-öø-ÿ]{2,}/g)||[]).length>=4);
+    const hyphenated=line.role==='paragraph' && /^[a-z][a-z-]*[:;]?$/.test(t) && readingLines.some(other=>other!==line && other.text.endsWith('-') && other.y<line.y && line.y-(other.y+other.h)<Math.min(9,line.h*.45) && Math.abs(other.x-line.x)<18);
     // Author-year citations and accented names have many punctuation/digit
     // characters, so a pure letter ratio undercounts otherwise ordinary prose.
     const citationDense=words.length>=4 && words.join('').length>=8;
     const letterRatio=words.join('').length / Math.max(1,proseText.length);
-    return (citationEnding || ((words.length>=2 || continuation) && (letterRatio>.5 || citationDense || followsProse))) && line.w>20;
+    return (citationEnding || hyphenated || ((words.length>=2 || continuation) && (letterRatio>.5 || citationDense || followsProse))) && line.w>20;
   };
   for(const line of readingLines) if (!isProse(line)) protectedBoxes.push({x:line.x-1,y:line.y-1,w:line.w+2,h:line.h+2});
   let protectedRegions=mergeRegions(protectedBoxes,3);
@@ -188,7 +199,9 @@ export function analyzeLayout(content, viewport, graphics, fontName = () => '', 
     // must stay visible in the translation, even at small academic font sizes.
     const joinsPrevious=prev && line.y-(prev.y+prev.h)<Math.min(9,line.h*.45);
     if(prev && joinsPrevious && prev.role===line.role && line.role!=='heading' && (line.role==='title' || Math.abs(prev.x-line.x)<18) && line.y>=prev.y && prev.text.length<2400 && !protectedRegions.some(b=>intersects(b,union(prev,line)))) {
-      prev.text=prev.text.replace(/-$/,'')+(prev.text.endsWith('-')?'':' ')+line.text;
+      const hyphen=prev.text.endsWith('-');
+      const compound=hyphen && ((prev.text.match(/[A-Za-z]+(?:-[A-Za-z]+)+-$/)||[''])[0].match(/-/g)||[]).length>1;
+      prev.text=(hyphen && !compound?prev.text.slice(0,-1):prev.text)+(hyphen?'':' ')+line.text;
       Object.assign(prev,union(prev,line));prev.maths.push(...line.maths);
     } else paragraphs.push({kind:'text',role:line.role,x:line.x,y:line.y,w:line.w,h:line.h,text:line.text,maths:[...line.maths]});
   }
@@ -198,7 +211,7 @@ export function analyzeLayout(content, viewport, graphics, fontName = () => '', 
   const band=b=>barriers.filter(r=>r!==b && r.y+r.h<=b.y+2).length*2+(barriers.includes(b)?1:0);
   blocks.sort((a,b)=>band(a)-band(b) || (twoColumns?Number(a.x>viewport.width*.48)-Number(b.x>viewport.width*.48):0) || a.y-b.y || a.x-b.x);
   blocks.forEach((b,i)=>b.id='b'+i);
-  const supplements=mergeRegions(lines.filter(l=>l.supplement).map(l=>({x:l.x,y:l.y,w:l.w,h:l.h})),10);
+  const supplements=mergeRegions(lines.filter(l=>l.supplement && !l.inlineMarker).map(l=>({x:l.x,y:l.y,w:l.w,h:l.h})),10);
   return {blocks,text:paragraphs.map(p=>p.text).join('\n\n'),twoColumns,supplements};
 }
 

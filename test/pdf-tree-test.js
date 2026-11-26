@@ -1,6 +1,9 @@
 const assert=require('node:assert/strict');
 module.exports=async function testLibraryTree({page,evaluate,until,go,translate,screenshot,calls}) {
   await go('attention');await translate();
+  assert.equal(await evaluate(page,'document.querySelector(".reader-pane .pane-heading").textContent.includes("双击空白添加笔记")'),false,'The pane heading must not include the old note hint');
+  assert.equal(await evaluate(page,'!!document.querySelector("#page-result")'),false,'The pane heading must not include the translated-state label');
+  assert.equal(await evaluate(page,'document.querySelector("#save-file").textContent'),'保存文件');
   await evaluate(page,'document.querySelector("#tab-summary").click()');
   await until(page,'document.querySelector("#status").textContent==="全文小结已生成"',120000);
   const summary=(await evaluate(page,'document.querySelector("#summary").textContent')).trim();
@@ -187,5 +190,10 @@ module.exports=async function testLibraryTree({page,evaluate,until,go,translate,
   await noTreePath('文献');
   assert.equal(await folderExists('文献'),false,'Deleting a folder must remove nested archives too');
   assert.equal(await evaluate(page,'document.querySelector("#library-save-path").textContent'),'root/default');
+
+  assert.equal(await evaluate(page,'document.querySelector("#save-file").disabled'),false);
+  await evaluate(page,'document.querySelector("#save-file").click()');
+  await until(page,'document.querySelector("#library-status").textContent.startsWith("已保存到本地")',180000);
+  assert.equal(await evaluate(page,'document.querySelector("#library-dialog").open'),false,'The top save button must save directly when a directory is connected');
   console.log('PASS VSCode-style folder create, recursive rename and delete');
 };

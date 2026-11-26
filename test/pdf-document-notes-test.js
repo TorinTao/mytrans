@@ -3,7 +3,8 @@ module.exports=async function testDocumentNotes({page,evaluate,until,go,jump,scr
   const markdown='# Attention 阅读笔记\n\n## 核心想法\n\n用 **自注意力** 建模序列中的依赖。\n\n- [x] 理解编码器与解码器\n- [ ] 对比循环网络的计算复杂度\n\n> 疑问：长序列如何控制注意力的计算开销？';
   await go('attention');const requests=calls.length;
   await evaluate(page,'document.querySelector("#tab-notes").click()');
-  assert.ok(await evaluate(page,'!document.querySelector("#notes").hidden && document.querySelector("#translation").hidden && document.querySelector("#summary").hidden && document.querySelector("#page-result").hidden'));
+  assert.ok(await evaluate(page,'!document.querySelector("#notes").hidden && document.querySelector("#translation").hidden && document.querySelector("#summary").hidden && !!document.querySelector("#save-file")'));
+  assert.equal(await evaluate(page,'!!document.querySelector("#page-result")'),false,'The pane should not show a translated-state label');
   assert.equal(await evaluate(page,'document.querySelector("#document-note-editor").value'),'');
   await evaluate(page,'document.querySelector("#document-note-editor").focus()');
   await page.send('Input.insertText',{text:markdown});

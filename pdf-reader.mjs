@@ -35,7 +35,7 @@ const pdfView=createPdfScrollView({
   pdfjs,container:$('source-pages'),scroller:$('source-scroll'),getPageData,
   onChange(number) {
     pageNumber=number;currentCanvas=null;renderedData=null;renderedPage=0;clearSelection();pdfNotes.setActive(number);
-    $('page-number').value=number;$('page-result').textContent='';
+    $('page-number').value=number;
     if(!busy)status(`正在显示第 ${number} 页…`);
   },
   onReady(number,canvas,data) {
@@ -187,7 +187,6 @@ async function renderPageResult(number,data) {
     pruneStartSections(number);
     const section=resultSection(number),body=section.querySelector('.translation-page-body');
     body.replaceChildren(translationStart(data));section.hidden=false;syncTranslationSheet();
-    $('page-result').textContent='';
     return;
   }
   if(active) pruneStartSections(0);
@@ -251,7 +250,6 @@ async function renderPageResult(number,data) {
   const scrollTop=$('result-scroll').scrollTop;
   body.replaceChildren(fragment);section.dataset.hasContent='1';section.hidden=false;syncTranslationSheet();
   $('result-scroll').scrollTop=scrollTop;
-  if(active) $('page-result').textContent=data.complete?'已翻译':'翻译中';
 }
 async function showPage(number) {
   if(documentPdf)await pdfView.jump(number);
@@ -534,7 +532,6 @@ async function showSummary() {
 function selectTab(tab) {
   if(tab!=='summary')summaryQueued=false;
   for(const name of ['translation','summary','notes']) { $(name).hidden=name!==tab;$('tab-'+name).setAttribute('aria-selected',String(name===tab)); }
-  $('page-result').hidden=tab==='notes';
   if(tab==='summary')renderSummary();
 }
 function clearSelection() { ++selectionVersion;selectedText='';selectionRect=null;$('selection-popup').hidden=true; }

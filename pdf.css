@@ -22,6 +22,8 @@
 .quiet { color:var(--muted); font-size:11px; }
 .pane-heading button { height:30px; border-color:transparent; background:transparent; color:var(--muted); }
 .pane-heading button[aria-selected=true] { color:var(--pink-strong); background:var(--pink-soft); }
+.pane-heading .pane-save { flex:none; padding:0 12px; border-color:var(--pink); background:var(--pink-soft); color:var(--pink-strong); font-weight:600; }
+.pane-heading .pane-save:hover:not(:disabled) { border-color:var(--pink-strong); background:#fce7f3; }
 #source-scroll,#result-scroll { overflow:auto; scrollbar-gutter:stable; flex:1; padding:22px; }
 #source-scroll { overflow-x:hidden; }
 #source-pages { display:flex; flex-direction:column; align-items:center; gap:24px; }

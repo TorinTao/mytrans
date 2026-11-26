@@ -60,6 +60,7 @@ module.exports=async function testPdfNotes({page,evaluate,until,go,jump,screensh
   console.log('PASS double-click blank page creates a note, empty card auto-deletes');
 
   const hover=async id=>{
+    await until(page,`!!document.querySelector('[data-note-id="${id}"]')`);
     const point=await evaluate(page,`(()=>{const r=document.querySelector('[data-note-id="${id}"]').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`);
     await page.send('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
     await until(page,'!document.querySelector("#note-card").hidden');

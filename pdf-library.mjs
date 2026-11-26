@@ -30,6 +30,7 @@ export function createPdfLibrary({capture,restore,openPdf,available,showSource=(
     $('library-pick-folder').disabled=working || !root;
     $('library-sidebar-choose').disabled=working;$('library-sidebar-refresh').disabled=working || !root;
     $('library-sidebar-save').disabled=working || !available();
+    $('save-file').disabled=working || !available();
     for(const b of $('library-list').querySelectorAll('button'))b.disabled=working;
     for(const b of $('library-tree').querySelectorAll('button'))b.disabled=working;
   }
@@ -274,6 +275,11 @@ export function createPdfLibrary({capture,restore,openPdf,available,showSource=(
   $('library-sidebar-choose').onclick=()=>$('library-choose').click();
   $('library-sidebar-refresh').onclick=()=>$('library-refresh').click();
   $('library-sidebar-save').onclick=()=>$('library-open').click();
+  $('save-file').onclick=()=>{
+    if(working || !available())return;
+    if(root)$('library-save').click();
+    else $('library-open').click();
+  };
   $('library-tree-search').oninput=navigation;
   $('library-tree').addEventListener('contextmenu',event=>{
     if(event.target.closest('.library-tree-inline'))return;

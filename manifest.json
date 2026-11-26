@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "语境翻译 · Context Translate",
-  "version": "1.7.2",
+  "version": "1.8.0",
   "description": "默认快速翻译；增强站点自动语境 + 思考，翻译后可生成通俗概念解释。自带 API Key，支持任意 OpenAI 兼容接口（默认 DeepSeek）。",
   "minimum_chrome_version": "116",
   "permissions": ["storage", "scripting", "activeTab"],

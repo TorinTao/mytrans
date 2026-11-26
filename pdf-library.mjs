@@ -3,7 +3,7 @@ import { exportReadingFiles } from './pdf-export.mjs';
 import { indexPdfDirectory } from './pdf-directory-index.mjs';
 import { renderLibraryTree, validateFolderName, resolveLibraryFolder } from './pdf-library-tree.mjs';
 
-export function createPdfLibrary({capture,restore,openPdf,available}) {
+export function createPdfLibrary({capture,restore,openPdf,available,showSource=()=>{}}) {
   const $=id=>document.getElementById(id),dialog=$('library-dialog');
   let root=null,working=true,entries=[],folders=[],scan=null,currentId='',currentPath='',savePath='default',pendingPath='default',folderBusy=false;
   const expanded=new Set(['','default']),pickerExpanded=new Set(['','default']);
@@ -13,9 +13,6 @@ export function createPdfLibrary({capture,restore,openPdf,available}) {
   function expandTo(path) {while(path){expanded.add(path);path=parentPath(path);}expanded.add('');}
   function navigation() {
     renderLibraryTree($('library-tree'),{folders,entries,currentPath,expanded,query:$('library-tree-search').value,onOpen:openEntry,disabled:working});
-  }
-  function sidebar(open) {
-    $('library-sidebar').hidden=!open;$('library-toggle').setAttribute('aria-expanded',String(open));
   }
   function controls() {
     $('library-choose').disabled=working;$('library-connect').disabled=working;
@@ -37,7 +34,7 @@ export function createPdfLibrary({capture,restore,openPdf,available}) {
       else await openPdf(await entry.file.getFile(),entry.title);
       currentPath=entry.path;expandTo(parentPath(entry.path));navigation();
       message('已打开，译文、全文小结与笔记随论文一起显示。');if(dialog.open)dialog.close();
-      if(innerWidth<=1100)sidebar(false);
+      showSource();
     }
     catch(error){message(error.name==='NotFoundError'?'文件已移动或删除，请刷新目录索引。':error.name==='NotAllowedError'?'目录访问权限已失效，请重新连接目录。':error.message||'无法读取此资料',true);}
     finally{working=false;controls();}
@@ -93,7 +90,7 @@ export function createPdfLibrary({capture,restore,openPdf,available}) {
     try {
       if(!window.showDirectoryPicker)throw new Error('当前浏览器不支持选择目录，请使用 Chrome 或 Edge');
       const selected=await window.showDirectoryPicker({id:'context-translate-library',mode:'read'});
-      root=selected;savePath='default';currentPath='';expanded.clear();expandTo('default');$('library-search').value='';$('library-tree-search').value='';await rememberDirectory(root).catch(()=>{});await refresh();sidebar(true);message('根目录已连接，未指定保存位置时使用 default。');
+      root=selected;savePath='default';currentPath='';expanded.clear();expandTo('default');$('library-search').value='';$('library-tree-search').value='';await rememberDirectory(root).catch(()=>{});await refresh();message('根目录已连接，未指定保存位置时使用 default。');
     }catch(error){if(error.name!=='AbortError')message(error.message,true);}
     finally{working=false;controls();}
   };
@@ -143,14 +140,11 @@ export function createPdfLibrary({capture,restore,openPdf,available}) {
     }catch(error){folderMessage(error.message||'无法创建文件夹',true);}
     finally{working=false;folderBusy=false;controls();picker();}
   };
-  $('library-toggle').onclick=()=>sidebar($('library-sidebar').hidden);
-  $('library-sidebar-close').onclick=()=>sidebar(false);
   $('library-sidebar-choose').onclick=()=>$('library-choose').click();
   $('library-sidebar-refresh').onclick=()=>$('library-refresh').click();
   $('library-sidebar-save').onclick=()=>$('library-open').click();
   $('library-tree-search').oninput=navigation;
-  sidebar(innerWidth>1100);navigation();controls();
-  matchMedia('(max-width:1100px)').addEventListener('change',event=>{sidebar(!event.matches);});
+  navigation();controls();
   window.addEventListener('beforeunload',event=>{if(working){event.preventDefault();event.returnValue='';}});
   return {update:controls,setDocument(id){currentId=id;currentPath='';savePath='default';navigation();controls();}};
 }

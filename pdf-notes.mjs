@@ -19,8 +19,8 @@ export function createPdfNotes({onInteraction=()=>{}}={}) {
   const $=id=>document.getElementById(id),source=$('source-pages'),card=$('note-card');
   let documentId=null,page=0,notes=new Map(),active=null,editing=false,pinned=false,placing=false,color='yellow';
   const layers=new Map();
-  let generation=0,hideTimer,undoTimer,deleted=null,pending=0;
-  const revisions=new Map(),failures=new Map();
+  let generation=0,hideTimer,undoTimer,deleted=null,pending=0,lastPlacement=0;
+  const revisions=new Map(),failures=new Map(),discarded=new Set();
   const current=()=>notes.get(active);
   const marker=id=>source.querySelector(`[data-note-id="${id}"]`);
   function setPlacing(value) {
@@ -38,11 +38,23 @@ export function createPdfNotes({onInteraction=()=>{}}={}) {
   async function persist(note) {
     const copy=structuredClone(note),rev=(revisions.get(note.id)||0)+1;
     revisions.set(note.id,rev);pending++;saveState();
-    try {await noteStore.put(copy);if(revisions.get(note.id)===rev) failures.delete(note.id);}
-    catch {if(revisions.get(note.id)===rev) failures.set(note.id,copy);}
+    try {
+      await noteStore.put(copy);
+      if(discarded.has(note.id)) {await noteStore.remove(note.id);failures.delete(note.id);}
+      else if(revisions.get(note.id)===rev) failures.delete(note.id);
+    }
+    catch {if(!discarded.has(note.id) && revisions.get(note.id)===rev) failures.set(note.id,copy);}
     finally {pending--;saveState();}
   }
+  function isEmpty(note) {return !!note && !note.markdown.trim();}
+  function discardEmpty(note) {
+    if(!isEmpty(note))return;
+    discarded.add(note.id);failures.delete(note.id);notes.delete(note.id);
+    if(active===note.id){active=null;editing=false;pinned=false;card.hidden=true;}
+    render();noteStore.remove(note.id).catch(()=>{});
+  }
   function close() {
+    const note=current();if(isEmpty(note))discardEmpty(note);
     clearTimeout(hideTimer);active=null;editing=false;pinned=false;card.hidden=true;
     for(const dot of source.querySelectorAll('.pdf-note-dot')) dot.setAttribute('aria-expanded','false');
   }
@@ -61,6 +73,7 @@ export function createPdfNotes({onInteraction=()=>{}}={}) {
   }
   function open(id,edit=false,pin=false) {
     if(pinned && !pin) return;
+    if(active && active!==id)discardEmpty(current());
     const note=notes.get(id);if(!note)return;
     clearTimeout(hideTimer);onInteraction();active=id;editing=edit;pinned=pin;
     card.hidden=false;card.classList.toggle('editing',editing);card.dataset.color=note.color;
@@ -96,6 +109,12 @@ export function createPdfNotes({onInteraction=()=>{}}={}) {
       };$(id).append(button);
     }
   }
+  function addNote(host,clientX,clientY) {
+    if(!documentId)return;
+    const rect=host.getBoundingClientRect();
+    const note={id:crypto.randomUUID(),documentId,page:Number(host.dataset.pageNumber),x:Math.max(.01,Math.min(.99,(clientX-rect.left)/rect.width)),y:Math.max(.01,Math.min(.99,(clientY-rect.top)/rect.height)),color,markdown:'',createdAt:Date.now(),updatedAt:Date.now()};
+    notes.set(note.id,note);setPlacing(false);render();open(note.id,true,true);void persist(note);
+  }
   $('note-add').onclick=()=>setPlacing(!placing);
   source.addEventListener('pointerdown',event=>{
     if(placing && !event.target.closest('.pdf-note-dot')) {event.preventDefault();event.stopPropagation();}
@@ -104,15 +123,19 @@ export function createPdfNotes({onInteraction=()=>{}}={}) {
     if(!placing || event.target.closest('.pdf-note-dot'))return;
     event.preventDefault();event.stopPropagation();
     const host=event.target.closest('.pdf-page');if(!host || !host.querySelector(':scope > canvas'))return;
-    const rect=host.getBoundingClientRect();
-    const note={id:crypto.randomUUID(),documentId,page:Number(host.dataset.pageNumber),x:Math.max(.01,Math.min(.99,(event.clientX-rect.left)/rect.width)),y:Math.max(.01,Math.min(.99,(event.clientY-rect.top)/rect.height)),color,markdown:'',createdAt:Date.now(),updatedAt:Date.now()};
-    notes.set(note.id,note);setPlacing(false);render();open(note.id,true,true);void persist(note);
+    lastPlacement=Date.now();addNote(host,event.clientX,event.clientY);
+  },true);
+  source.addEventListener('dblclick',event=>{
+    if(Date.now()-lastPlacement<500 || event.target.closest('.pdf-note-dot') || event.target.closest('.textLayer span'))return;
+    const host=event.target.closest('.pdf-page');if(!host || !host.querySelector(':scope > canvas'))return;
+    event.preventDefault();event.stopPropagation();
+    addNote(host,event.clientX,event.clientY);
   },true);
   card.addEventListener('mouseenter',()=>clearTimeout(hideTimer));card.addEventListener('mouseleave',scheduleClose);
   card.addEventListener('focusin',()=>{pinned=true;clearTimeout(hideTimer);});
   $('note-close').onclick=close;
   $('note-edit').onclick=()=>open(active,true,true);
-  $('note-done').onclick=()=>open(active,false,true);
+  $('note-done').onclick=()=>{if(isEmpty(current()))close();else open(active,false,true);};
   $('note-editor').addEventListener('input',()=>{
     const note=current();if(!note)return;
     note.markdown=$('note-editor').value;note.updatedAt=Date.now();
@@ -123,12 +146,14 @@ export function createPdfNotes({onInteraction=()=>{}}={}) {
   $('note-delete').onclick=async()=>{
     const note=current();if(!note)return;
     try {
+      discarded.add(note.id);
       await noteStore.remove(note.id);failures.delete(note.id);notes.delete(note.id);close();render();
       deleted=note;$('note-undo-bar').hidden=false;clearTimeout(undoTimer);undoTimer=setTimeout(()=>{$('note-undo-bar').hidden=true;deleted=null;},10000);
-    } catch {$('note-save').textContent='删除失败，请重试';}
+    } catch {discarded.delete(note.id);$('note-save').textContent='删除失败，请重试';}
   };
   $('note-undo').onclick=()=>{
     if(!deleted)return;const note=deleted;deleted=null;clearTimeout(undoTimer);$('note-undo-bar').hidden=true;
+    discarded.delete(note.id);
     if(note.documentId===documentId) {notes.set(note.id,note);render();}void persist(note);
   };
   document.addEventListener('pointerdown',event=>{
@@ -146,7 +171,9 @@ export function createPdfNotes({onInteraction=()=>{}}={}) {
       const version=++generation;
       try {
         const saved=await noteStore.list(id);if(version!==generation)return;
-        documentId=id;notes=new Map(saved.filter(n=>colors[n.color] && Number.isFinite(n.x+n.y) && typeof n.markdown==='string').map(n=>[n.id,n]));
+        documentId=id;
+        for(const note of saved)if(typeof note.markdown==='string' && !note.markdown.trim()) {discarded.add(note.id);void noteStore.remove(note.id).catch(()=>{});}
+        notes=new Map(saved.filter(n=>colors[n.color] && Number.isFinite(n.x+n.y) && typeof n.markdown==='string' && n.markdown.trim()).map(n=>[n.id,n]));
         // Retain failed drafts when navigating away and back within this reader.
         for(const draft of failures.values()) if(draft.documentId===id)notes.set(draft.id,draft);
         $('note-add').title='在 PDF 上放置笔记';

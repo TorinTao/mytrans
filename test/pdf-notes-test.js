@@ -3,6 +3,10 @@ const assert=require('node:assert/strict');
 module.exports=async function testPdfNotes({page,evaluate,until,go,jump,screenshot,calls,sleep}) {
   await go('attention');
   await until(page,'!document.querySelector("#note-add").disabled');
+  assert.equal(await evaluate(page,'!!document.querySelector(".reader-toolbar img") || [...document.querySelectorAll(".reader-toolbar a")].some(a=>a.getAttribute("href")?.includes("options.html"))'),false,'Reader header must not show the logo or settings link');
+  assert.equal(await evaluate(page,'getComputedStyle(document.querySelector(".reader-toolbar")).display'),'none','The header must disappear once a paper is open');
+  assert.equal(await evaluate(page,'document.querySelector("#tab-source").getAttribute("aria-selected")'),'true');
+  assert.equal(await evaluate(page,'document.querySelector("#local-panel").hidden'),true);
   const apiCount=calls.length;
   const markdown='# 阅读笔记\n\n**核心想法**：注意力机制。\n\n- [x] 阅读摘要\n- [ ] 对照实验\n\n> 保留原文公式\n\n| 模型 | 备注 |\n| --- | --- |\n| Transformer | 并行 |\n\n```js\nconst answer = 42;\n```\n\n[论文](https://arxiv.org/abs/1706.03762)';
   const create=async(color,x,y,text)=>{
@@ -29,6 +33,31 @@ module.exports=async function testPdfNotes({page,evaluate,until,go,jump,screensh
   assert.equal(await evaluate(page,'document.querySelectorAll("#source-page .pdf-note-dot").length'),3);
   assert.equal(calls.length,apiCount,'Placing or editing notes must not invoke translation APIs');
   console.log('PASS three note colors, real pointer placement and live Markdown preview');
+
+  // Double-clicking a blank part of the page creates a card; closing it empty deletes it again.
+  const blank=await evaluate(page,`(()=>{
+    const page=document.querySelector('#source-page'),r=page.getBoundingClientRect(),s=document.querySelector('#source-scroll').getBoundingClientRect();
+    const top=Math.max(r.top+20,s.top+20),bottom=Math.min(r.bottom,s.bottom)-20;
+    for(let y=top;y<bottom;y+=16)for(let x=r.left+20;x<r.right-20;x+=16){
+      const el=document.elementFromPoint(x,y);
+      if(el && el.closest('.pdf-page')===page && !el.closest('.textLayer span') && !el.closest('.pdf-note-dot'))return {x,y};
+    }
+    return null;
+  })()`);
+  assert.ok(blank,'The fixture must expose a blank area on the visible PDF page');
+  await sleep(500);
+  for(const clickCount of [1,2]) {
+    await page.send('Input.dispatchMouseEvent',{type:'mousePressed',...blank,button:'left',clickCount});
+    await page.send('Input.dispatchMouseEvent',{type:'mouseReleased',...blank,button:'left',clickCount});
+  }
+  await until(page,'!document.querySelector("#note-card").hidden && document.querySelector("#note-card").classList.contains("editing")');
+  await until(page,'document.querySelectorAll("#source-page .pdf-note-dot").length===4');
+  assert.equal(await evaluate(page,'document.querySelector("#note-editor").value'),'');
+  await evaluate(page,'window.emptyNoteId=document.querySelector(".pdf-note-dot[aria-expanded=true]").dataset.noteId;document.querySelector("#note-close").click()');
+  await until(page,'document.querySelectorAll("#source-page .pdf-note-dot").length===3');
+  await sleep(150);
+  assert.equal(await evaluate(page,`(async()=>{const store=(await import('/pdf-note-store.mjs')).noteStore;return !!(await store.get(window.emptyNoteId));})()`),false,'An empty card must not stay in local storage');
+  console.log('PASS double-click blank page creates a note, empty card auto-deletes');
 
   const hover=async id=>{
     const point=await evaluate(page,`(()=>{const r=document.querySelector('[data-note-id="${id}"]').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`);

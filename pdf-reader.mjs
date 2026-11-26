@@ -16,12 +16,21 @@ let selectionRect = null,selectionPage=1;
 const resultSections = new Map();
 let summaryQueued=false,summaryLoading=false,summaryProgress='',documentSummary='';
 let documentFingerprint='',sourceFile=null,restoredPages=new Map(),documentTargetLang=null;
+let leftView='source';
 const pages = new Map();
 const MAX_BYTES = 60 * 1024 * 1024;
 const SUMMARY_MAX_CHARS = 52000;
+function showLeftView(view='source') {
+  leftView=view==='local'?'local':'source';
+  const local=leftView==='local';
+  $('tab-source').setAttribute('aria-selected',String(!local));
+  $('tab-local').setAttribute('aria-selected',String(local));
+  $('source-panel').hidden=local;$('local-panel').hidden=!local;
+  if(local)clearSelection();
+}
 const pdfNotes=createPdfNotes({onInteraction:clearSelection});
 const documentNotes=createDocumentNotes();
-const pdfLibrary=createPdfLibrary({available:()=>!!documentPdf && !busy,capture:captureArchive,restore:({snapshot,source})=>openDocument(source,snapshot.title,snapshot),openPdf:async(file,title)=>{await openDocument(file,title);if(!documentPdf)throw new Error($('status').textContent);}});
+const pdfLibrary=createPdfLibrary({available:()=>!!documentPdf && !busy,capture:captureArchive,restore:({snapshot,source})=>openDocument(source,snapshot.title,snapshot),openPdf:async(file,title)=>{await openDocument(file,title);if(!documentPdf)throw new Error($('status').textContent);},showSource:()=>showLeftView('source')});
 const pdfView=createPdfScrollView({
   pdfjs,container:$('source-pages'),scroller:$('source-scroll'),getPageData,
   onChange(number) {
@@ -307,6 +316,7 @@ async function openDocument(source, title, archive=null) {
     document.body.classList.add('has-document');document.title=(title||'PDF 翻译')+' · 语境翻译';
     if(source instanceof File)$('pdf-url').value='';
     $('page-count').textContent='/ '+documentPdf.numPages;$('page-number').max=documentPdf.numPages;$('page-number').disabled=false;
+    showLeftView('source');
     $('empty').hidden=true;setBusy(false);renderSummary();await pdfView.load(documentPdf,archive?.pageNumber||1,archive?.scrollOffset??null);
     if(version===documentVersion && restoredPages.size) void renderRestoredPages(version);
     if(version===documentVersion)pdfLibrary.setDocument(fingerprint);
@@ -594,6 +604,8 @@ async function translateSelection() {
   finally { if(version===documentVersion && selectionId===selectionVersion) {$('selection-translate').disabled=false;positionSelection();} }
 }
 
+$('tab-source').onclick=()=>showLeftView('source');
+$('tab-local').onclick=()=>showLeftView('local');
 $('open-file').onclick=()=>$('file').click();
 $('file').onchange=()=>{const file=$('file').files[0];if(file) void openDocument(file,file.name);$('file').value='';};
 $('url-form').onsubmit=event=>{event.preventDefault();const url=$('pdf-url').value;void openDocument(url,url.split('/').at(-1));};

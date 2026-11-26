@@ -23,7 +23,15 @@ module.exports=async function testPdfNotes({page,evaluate,until,go,jump,screensh
   assert.equal(await evaluate(page,'document.querySelector("#note-preview h1").textContent'),'阅读笔记');
   assert.equal(await evaluate(page,'document.querySelector("#note-preview strong").textContent'),'核心想法');
   assert.ok(await evaluate(page,'!!document.querySelector("#note-preview table") && !!document.querySelector("#note-preview pre code") && !!document.querySelector("#note-preview input[checked][disabled]")'));
-  assert.ok(await evaluate(page,'!document.querySelector("#note-editor-wrap").hidden && document.querySelector("#note-preview").offsetWidth>0'),'Editor and preview must be visible simultaneously');
+  assert.ok(await evaluate(page,'document.querySelector("#note-preview").offsetWidth>0 && document.querySelector("#note-preview").isContentEditable'),'The note must use one editable live-preview surface');
+  const converted=await evaluate(page,`(async()=>{const {htmlToMarkdown}=await import('/pdf-live-note.mjs');const host=document.createElement('div');host.innerHTML='<h1>标题</h1><p>普通 <strong>粗体</strong> 和 <em>斜体</em> 与 <code>行内代码</code></p><ul><li>项目</li></ul><blockquote>引用</blockquote>';return htmlToMarkdown(host);})()`);
+  assert.match(converted,/# 标题/);assert.match(converted,/\*\*粗体\*\*/);assert.match(converted,/- 项目/);assert.match(converted,/> 引用/);assert.match(converted,/`行内代码`/);
+  const formatted=await evaluate(page,`(async()=>{const {createLiveNote}=await import('/pdf-live-note.mjs');const source=document.createElement('textarea'),target=document.createElement('div');document.body.append(source,target);const live=createLiveNote({source,target});live.setValue('粗体');live.setEditable(true);target.focus();const range=document.createRange();range.selectNodeContents(target);const selection=getSelection();selection.removeAllRanges();selection.addRange(range);live.format('bold');const html=target.innerHTML;live.setEditable(false);source.remove();target.remove();return html;})()`);
+  assert.match(formatted,/<(strong|b)>粗体<\/(strong|b)>/,'The format toolbar must apply to the live editor selection');
+  await evaluate(page,'document.querySelector("#note-source").click()');
+  assert.ok(await evaluate(page,'!document.querySelector("#note-editor").hidden && document.querySelector("#note-preview").hidden'),'Markdown source mode should replace the live surface');
+  await evaluate(page,'document.querySelector("#note-source").click()');
+  assert.ok(await evaluate(page,'document.querySelector("#note-preview").hidden===false && document.querySelector("#note-editor").hidden'),'Returning to live mode should show the rendered surface again');
   await screenshot('pdf-notes-edit');
   await evaluate(page,'document.querySelector("#note-close").click()');
   const yellow=await create('yellow',.55,.32,'## 待确认\n\n这里需要补充实验对比。');
@@ -131,6 +139,15 @@ module.exports=async function testPdfNotes({page,evaluate,until,go,jump,screensh
   await evaluate(page,'window.oldCanvas=document.querySelector("#source-page > canvas")');
   await page.send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
   await until(page,'document.querySelector("#source-page > canvas")!==window.oldCanvas && document.querySelector("#source-page .pdf-note-dot")');
+  await page.send('Emulation.setDeviceMetricsOverride',{width:420,height:780,deviceScaleFactor:1,mobile:false});
+  await until(page,'innerWidth===420');
+  await evaluate(page,'document.querySelector("#tab-notes").click()');
+  await until(page,'!document.querySelector("#notes").hidden && document.querySelector("#document-note-preview").offsetWidth>0');
+  assert.ok(await evaluate(page,'(()=>{const p=document.querySelector("#document-note-preview").getBoundingClientRect(),s=document.querySelector("#result-scroll").getBoundingClientRect();return p.left>=s.left-1 && p.right<=s.right+1 && !document.querySelector("#document-note-format").hidden && !document.querySelector("#document-note-source").hidden;})()'),'The full-note live editor must fit a phone-width pane');
+  await screenshot('pdf-document-notes-mobile');
+  await evaluate(page,'document.querySelector("#tab-translation").click()');
+  await page.send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
+  await until(page,'innerWidth===1440 && document.querySelector("#source-page .textLayer span")');
   // The same bytes loaded from a local file must share notes with their URL copy.
   return {red,yellow,green};
 };

@@ -6,12 +6,12 @@ module.exports=async function testDocumentNotes({page,evaluate,until,go,jump,scr
   assert.ok(await evaluate(page,'!document.querySelector("#notes").hidden && document.querySelector("#translation").hidden && document.querySelector("#summary").hidden && !!document.querySelector("#save-file")'));
   assert.equal(await evaluate(page,'!!document.querySelector("#page-result")'),false,'The pane should not show a translated-state label');
   assert.equal(await evaluate(page,'document.querySelector("#document-note-editor").value'),'');
-  await evaluate(page,'document.querySelector("#document-note-editor").focus()');
+  await evaluate(page,'document.querySelector("#document-note-preview").focus()');
   await page.send('Input.insertText',{text:markdown});
   await until(page,'document.querySelector("#document-note-save").textContent==="已保存"');
   assert.equal(await evaluate(page,'document.querySelector("#document-note-preview strong").textContent'),'自注意力');
   assert.ok(await evaluate(page,'!!document.querySelector("#document-note-preview blockquote") && !!document.querySelector("#document-note-preview input[checked]")'));
-  await evaluate(page,'document.querySelector("#document-note-editor").scrollTop=0');
+  await evaluate(page,'document.querySelector("#document-note-preview").scrollTop=0');
   await screenshot('pdf-document-notes');
   await jump(2);
   assert.equal(await evaluate(page,'document.querySelector("#document-note-editor").value'),markdown,'Whole-document notes must not change on page navigation');
@@ -19,7 +19,7 @@ module.exports=async function testDocumentNotes({page,evaluate,until,go,jump,scr
   assert.equal(await evaluate(page,'document.querySelector("#document-note-editor").value'),markdown);
   await go('bert');await evaluate(page,'document.querySelector("#tab-notes").click()');
   assert.equal(await evaluate(page,'document.querySelector("#document-note-editor").value'),'','Different PDFs have independent notebooks');
-  await evaluate(page,'document.querySelector("#document-note-editor").focus()');
+  await evaluate(page,'document.querySelector("#document-note-preview").focus()');
   await page.send('Input.insertText',{text:'BERT 独立笔记'});
   await until(page,'document.querySelector("#document-note-save").textContent==="已保存"');
   await go('attention');await evaluate(page,'document.querySelector("#tab-notes").click()');

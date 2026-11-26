@@ -1,6 +1,7 @@
 import { marked } from './vendor/markdown/marked.mjs';
 import DOMPurify from './vendor/markdown/purify.mjs';
 import { noteStore } from './pdf-note-store.mjs';
+import { createLiveNote, bindNoteToolbar } from './pdf-live-note.mjs';
 
 const colors={red:'红色',yellow:'黄色',green:'绿色'};
 export function renderNoteMarkdown(text,host) {
@@ -23,6 +24,24 @@ export function createPdfNotes({onInteraction=()=>{}}={}) {
   const revisions=new Map(),failures=new Map(),discarded=new Set();
   const current=()=>notes.get(active);
   const marker=id=>source.querySelector(`[data-note-id="${id}"]`);
+  const live=createLiveNote({
+    source:$('note-editor'),target:$('note-preview'),
+    placeholder:'写下想法、疑问或阅读要点…',
+    onChange(markdown) {
+      const note=current();if(!note)return;
+      note.markdown=markdown;note.updatedAt=Date.now();void persist(note);
+      marker(note.id)?.setAttribute('aria-label',`${colors[note.color]}笔记：${markdown.slice(0,60)||'空白笔记'}`);
+    }
+  });
+  bindNoteToolbar($('note-format'),live);
+  $('note-source').onclick=()=>{
+    const sourceMode=live.mode==='source';
+    live.setMode(sourceMode?'live':'source');
+    $('note-source').textContent=sourceMode?'Markdown':'预览';
+    $('note-source').setAttribute('aria-pressed',String(!sourceMode));
+    $('note-format').hidden=!sourceMode;
+    $('note-source').title=sourceMode?'切换 Markdown 源码':'返回实时预览';
+  };
   function setPlacing(value) {
     placing=value && !!documentId && !!page;
     $('note-add').setAttribute('aria-pressed',String(placing));
@@ -77,13 +96,14 @@ export function createPdfNotes({onInteraction=()=>{}}={}) {
     const note=notes.get(id);if(!note)return;
     clearTimeout(hideTimer);onInteraction();active=id;editing=edit;pinned=pin;
     card.hidden=false;card.classList.toggle('editing',editing);card.dataset.color=note.color;
-    $('note-editor-wrap').hidden=!editing;$('note-edit').hidden=editing;$('note-done').hidden=!editing;
-    $('note-editor').value=note.markdown;
-    $('note-title').textContent=`第 ${note.page} 页 · 笔记`;
-    renderNoteMarkdown(note.markdown,$('note-preview'));saveState();
+    $('note-edit').hidden=editing;$('note-done').hidden=!editing;
+    $('note-source').hidden=!editing;$('note-format').hidden=!editing;
+    $('note-source').textContent='Markdown';$('note-source').setAttribute('aria-pressed','false');
+    live.setMode('live');live.setValue(note.markdown);live.setEditable(editing);
+    $('note-title').textContent=`第 ${note.page} 页 · 笔记`;saveState();
     for(const b of $('note-colors').querySelectorAll('button')) b.setAttribute('aria-pressed',String(b.dataset.color===note.color));
     for(const dot of source.querySelectorAll('.pdf-note-dot')) dot.setAttribute('aria-expanded',String(dot.dataset.noteId===id));
-    position();if(edit) $('note-editor').focus({preventScroll:true});
+    position();if(edit)live.focus();
   }
   function scheduleClose() {clearTimeout(hideTimer);if(!pinned)hideTimer=setTimeout(close,260);}
   function render() {
@@ -136,12 +156,6 @@ export function createPdfNotes({onInteraction=()=>{}}={}) {
   $('note-close').onclick=close;
   $('note-edit').onclick=()=>open(active,true,true);
   $('note-done').onclick=()=>{if(isEmpty(current()))close();else open(active,false,true);};
-  $('note-editor').addEventListener('input',()=>{
-    const note=current();if(!note)return;
-    note.markdown=$('note-editor').value;note.updatedAt=Date.now();
-    renderNoteMarkdown(note.markdown,$('note-preview'));void persist(note);
-    marker(note.id)?.setAttribute('aria-label',`${colors[note.color]}笔记：${note.markdown.slice(0,60)||'空白笔记'}`);
-  });
   $('note-retry').onclick=()=>{if(current())void persist(current());};
   $('note-delete').onclick=async()=>{
     const note=current();if(!note)return;

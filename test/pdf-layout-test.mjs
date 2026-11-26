@@ -65,6 +65,18 @@ test('Citation-heavy wrapped endings stay in the complete paragraph',()=>{
   assert.equal(data.text,'Numerous efforts improve the boundaries of encoder-decoder '+ending);
  }
 });
+test('Author-year citation continuations stay in prose',()=>{
+ const cases=[
+  ['Early NLP systems were dominated by rule-based methods (Chiticariu et al., 2013; Valenzuela-Escárcega','et al., 2020; Kovács et al., 2022). The shift to'],
+  ['Early NLP systems adopted rules from prior work (Chiticariu et al., 2013;','et al., 2020).']
+ ];
+ for(const [previous,ending] of cases) {
+  const data=analyzeLayout(content([item(previous,70,200,440),item(ending,70,211,440)]),viewport,[],names);
+  assert.equal(data.blocks.length,1);
+  assert.equal(data.blocks[0].kind,'text');
+  assert.equal(data.text,previous+' '+ending);
+ }
+});
 test('Separately linked citation digits do not turn a sentence into a formula',()=>{
  const parts=['Prior work establishes these methods [','1',', ','2',', ','3',', ','4','].'];
  let x=70;const items=parts.map(text=>{const p=item(text,x,200,text.length*4);x+=p.width;return p;});

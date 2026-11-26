@@ -93,7 +93,7 @@ PDF 版面分析采用保守规则，不是完整 OCR。复杂布局可能有额
 
 连续阅读回归覆盖真实滚轮跨页、译文逐页追加、已译页面缓存、远处页面释放画布、跨页添加笔记与缩放后的阅读位置保持。
 
-验证样本：arXiv [Attention Is All You Need](https://arxiv.org/abs/1706.03762)（15 页）与 [BERT](https://arxiv.org/abs/1810.04805)（16 页）。已检查全部 31 页的图形排除；真实 DeepSeek 接口验证了两篇论文第 1、3 页的翻译，以及各自第 1 页的小结与划词，另验证了 Attention 第 2 页引言的完整翻译。15 项版面回归覆盖引用编号密集的句尾、跨行续句、自然段间距和图表/公式保护。全文翻译、停止后的迟到响应、重试、本地文件、无效文件和原图像素一致性使用模拟接口在真实 MV3 扩展中验证。接口实现依据 [DeepSeek 文档](https://api-docs.deepseek.com/zh-cn/) 与 [JSON Output 说明](https://api-docs.deepseek.com/zh-cn/guides/json_mode/)。
+验证样本：arXiv [Attention Is All You Need](https://arxiv.org/abs/1706.03762)（15 页）与 [BERT](https://arxiv.org/abs/1810.04805)（16 页）。已检查全部 31 页的图形排除；真实 DeepSeek 接口验证了两篇论文第 1、3 页的翻译，以及各自第 1 页的小结与划词，另验证了 Attention 第 2 页引言的完整翻译。16 项版面回归覆盖引用编号密集的句尾、作者-年份引用续行、跨行续句、自然段间距和图表/公式保护。全文翻译、停止后的迟到响应、重试、本地文件、无效文件和原图像素一致性使用模拟接口在真实 MV3 扩展中验证。接口实现依据 [DeepSeek 文档](https://api-docs.deepseek.com/zh-cn/) 与 [JSON Output 说明](https://api-docs.deepseek.com/zh-cn/guides/json_mode/)。
 
 ### PDF 笔记卡片
 

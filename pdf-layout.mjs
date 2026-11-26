@@ -149,7 +149,7 @@ export function analyzeLayout(content, viewport, graphics, fontName = () => '', 
     // Citation numbers are prose annotations, not evidence of a formula/table.
     // A wrapped last line can contain just one word followed by several references.
     const proseText=t.replace(/\[\s*\d+(?:\s*[,;–−-]\s*\d+)*\s*\]/g,'').trim();
-    const words=proseText.match(/[A-Za-z]{2,}/g)||[];
+    const words=proseText.match(/[A-Za-zÀ-ÖØ-öø-ÿ]{2,}/g)||[];
     if (line.parts.some(i=>i.rotated)) return false;
     if (!line.maths.length && line.parts.some(mathFont)) return false;
     if (mathSymbol(t)) return false;
@@ -159,9 +159,17 @@ export function analyzeLayout(content, viewport, graphics, fontName = () => '', 
     if (!line.maths.length && words.length<4 && (proseText.match(/\b[A-Za-z0-9]\b/g)||[]).length>=4) return false;
     if (/^[\d\s.,%+−()/*:–-]+$/.test(t) || line.h<7) return false;
     if (line.y<22 || line.y>viewport.height-25) return false;
-    const continuation=words.length<=1 && /[.!?]$/.test(t) && readingLines.some(other=>other!==line && other.y<line.y && line.y-other.y<20 && Math.abs(other.x-line.x)<18 && (other.text.match(/[A-Za-z]{2,}/g)||[]).length>=4);
+    const continuation=words.length<=1 && /[.!?]$/.test(t) && readingLines.some(other=>other!==line && other.y<line.y && line.y-other.y<20 && Math.abs(other.x-line.x)<18 && (other.text.match(/[A-Za-zÀ-ÖØ-öø-ÿ]{2,}/g)||[]).length>=4);
     const citationEnding=continuation && /^[.!?]$/.test(proseText) && proseText!==t;
-    return (citationEnding || ((words.length>=2 || continuation) && words.join('').length / Math.max(1,proseText.length)>.5)) && line.w>20;
+    // A line directly under prose at the same column is a wrapped continuation.
+    // This catches short author-year endings such as "et al., 2020)." that are
+    // mostly punctuation and digits rather than letters.
+    const followsProse=line.role==='paragraph' && readingLines.some(other=>other!==line && !other.maths?.length && other.y<line.y && line.y-(other.y+other.h)<Math.min(9,line.h*.45) && Math.abs(other.x-line.x)<18 && (other.text.match(/[A-Za-zÀ-ÖØ-öø-ÿ]{2,}/g)||[]).length>=4);
+    // Author-year citations and accented names have many punctuation/digit
+    // characters, so a pure letter ratio undercounts otherwise ordinary prose.
+    const citationDense=words.length>=4 && words.join('').length>=8;
+    const letterRatio=words.join('').length / Math.max(1,proseText.length);
+    return (citationEnding || ((words.length>=2 || continuation) && (letterRatio>.5 || citationDense || followsProse))) && line.w>20;
   };
   for(const line of readingLines) if (!isProse(line)) protectedBoxes.push({x:line.x-1,y:line.y-1,w:line.w+2,h:line.h+2});
   let protectedRegions=mergeRegions(protectedBoxes,3);

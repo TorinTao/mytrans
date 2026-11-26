@@ -12,7 +12,8 @@ const $ = id => document.getElementById(id);
 let documentPdf = null, loadingTask = null, documentVersion = 0, operation = 0;
 let pageNumber = 1, busy = false, context = null, settings = { ...globalThis.CTX_DEFAULTS };
 let selectedText = '', selectionVersion = 0, currentCanvas = null, currentLayout = null, renderedPage = 0, renderedData = null;
-let selectionRect = null,selectionPage=1,lastResultPage=0;
+let selectionRect = null,selectionPage=1;
+const resultSections = new Map();
 let summaryQueued=false;
 let documentFingerprint='',sourceFile=null,restoredPages=new Map(),documentTargetLang=null;
 const pages = new Map();
@@ -25,15 +26,14 @@ const pdfView=createPdfScrollView({
   onChange(number) {
     pageNumber=number;currentCanvas=null;renderedData=null;renderedPage=0;clearSelection();pdfNotes.setActive(number);
     $('page-number').value=number;$('page-result').textContent='';
-    const loading=document.createElement('p');loading.className='empty-result';loading.textContent=`正在加载第 ${number} 页…`;
-    $('translation').replaceChildren(loading);$('summary').textContent=loading.textContent;
+    $('summary').textContent=`正在加载第 ${number} 页…`;
     if(!busy)status(`正在显示第 ${number} 页…`);
   },
   onReady(number,canvas,data) {
     if(number!==pageNumber)return;
-    currentCanvas=canvas;currentLayout=data.layout;renderedPage=number;renderedData=data;pdfNotes.setActive(number);renderResult(data);
-    if(lastResultPage!==number && $('notes').hidden)$('result-scroll').scrollTop=0;
-    lastResultPage=number;if(!busy)status(`第 ${number} 页，共 ${documentPdf.numPages} 页`);
+    currentCanvas=canvas;currentLayout=data.layout;renderedPage=number;renderedData=data;pdfNotes.setActive(number);
+    void renderPageResult(number,data);
+    if(!busy)status(`第 ${number} 页，共 ${documentPdf.numPages} 页`);
   },
   onMount:(number,host)=>pdfNotes.mount(number,host),onUnmount:number=>pdfNotes.unmount(number),onError:error=>status(error.message,true)
 });
@@ -54,7 +54,7 @@ function setBusy(value) {
   $('translate-all').disabled = value || !documentPdf;
   $('stop').hidden = !value;
   pdfLibrary.update();
-  if(renderedData && currentCanvas && renderedPage===pageNumber) renderResult(renderedData);
+  if(renderedData && renderedPage===pageNumber) void renderPageResult(pageNumber,renderedData);
 }
 function cancelled(version, op) { return version !== documentVersion || op !== operation; }
 function chat(messages, opts = {}) {
@@ -102,32 +102,106 @@ function cropOriginal(block, canvas, viewport) {
   crop.setAttribute('aria-label','原文保留区域：图表、公式或未确认的文字');
   return crop;
 }
-function renderResult(data) {
-  const host=$('translation');host.replaceChildren();
-  const count=Object.keys(data.translations).length;
-  renderSummary(data);
-  $('page-result').textContent=data.complete?'已翻译':count?'翻译中':'';
-  host.classList.toggle('reading-sheet',data.complete || count>0);
-  if (!data.complete && !count) {
-    const empty=document.createElement('div');empty.className='reader-start';
-    const title=document.createElement('h2');title.textContent=data.layout.blocks.filter(b=>b.role==='title').map(b=>b.text).join(' ') || '本页译文';
-    const note=document.createElement('p');note.textContent=busy && data.started?'正在理解语境并翻译…':'图表与公式保留原样';
-    empty.append(title,note);
-    if(busy && data.started) {
-      const skeleton=document.createElement('div');skeleton.className='reading-skeleton';skeleton.setAttribute('aria-label','正在翻译');
-      for(let i=0;i<4;i++) skeleton.append(document.createElement('i'));
-      empty.append(skeleton);
-    } else {
-      const start=document.createElement('button');start.className='primary';start.textContent='翻译本页';start.disabled=busy;start.onclick=()=>void runTranslation(false);
-      empty.append(start);
-    }
-    host.append(empty);return;
+function syncTranslationSheet() {
+  const hasPage=[...resultSections.values()].some(section=>!section.hidden);
+  $('translation').classList.toggle('reading-sheet',hasPage);
+}
+function resultSection(number) {
+  let section=resultSections.get(number);
+  if(section) return section;
+  section=document.createElement('section');section.className='translation-page';section.dataset.pageNumber=String(number);section.hidden=true;
+  const label=document.createElement('p');label.className='translation-page-label';label.textContent=`第 ${number} 页`;
+  const body=document.createElement('div');body.className='translation-page-body';
+  section.append(label,body);
+  const host=$('translation');host.querySelector(':scope > .empty-result')?.remove();
+  const next=[...resultSections.values()].find(item=>Number(item.dataset.pageNumber)>number);
+  host.insertBefore(section,next||null);resultSections.set(number,section);
+  return section;
+}
+function loadingLine(text) {
+  const line=document.createElement('p');line.className='empty-result';line.textContent=text;return line;
+}
+function pruneStartSections(keep) {
+  let removed=false;
+  for(const [number,section] of resultSections) {
+    if(number===keep || !section.querySelector('.translation-page-body > .reader-start')) continue;
+    section.remove();resultSections.delete(number);removed=true;
   }
+  if(removed) syncTranslationSheet();
+}
+function needsPageCanvas(data) {
+  return data.layout.blocks.some(block=>block.kind==='original' || block.maths?.length) || !!data.layout.supplements?.length;
+}
+async function preparePageCrops(data) {
+  if(data.crops) return data.crops;
+  if(data.cropPromise) return data.cropPromise;
+  data.cropPromise=(async()=>{
+    let canvas=null,owned=false;
+    if(renderedPage===data.page.pageNumber && currentCanvas) canvas=currentCanvas;
+    else {
+      const viewport=data.page.getViewport({scale:1});
+      canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
+      const task=data.page.render({canvasContext:canvas.getContext('2d'),viewport,annotationMode:pdfjs.AnnotationMode.DISABLE});
+      await task.promise;owned=true;
+    }
+    const crops=new Map();
+    for(const block of data.layout.blocks) {
+      if(block.kind==='original') crops.set(block.id,cropOriginal(block,canvas,data.viewport));
+      for(const math of block.maths||[]) crops.set(block.id+'|'+math.token,cropOriginal(math,canvas,data.viewport));
+    }
+    for(const block of data.layout.supplements||[]) crops.set('supplement:'+block.id,cropOriginal(block,canvas,data.viewport));
+    if(owned){canvas.width=canvas.height=1;}
+    data.crops=crops;return crops;
+  })().catch(error=>{data.cropPromise=null;throw error;});
+  return data.cropPromise;
+}
+function translationStart(data) {
+  const empty=document.createElement('div');empty.className='reader-start';
+  const title=document.createElement('h2');title.textContent=data.layout.blocks.filter(block=>block.role==='title').map(block=>block.text).join(' ') || '本页译文';
+  const note=document.createElement('p');note.textContent=busy?'正在理解语境并翻译…':'图表与公式保留原样';
+  empty.append(title,note);
+  if(busy) {
+    const skeleton=document.createElement('div');skeleton.className='reading-skeleton';skeleton.setAttribute('aria-label','正在翻译');
+    for(let i=0;i<4;i++) skeleton.append(document.createElement('i'));
+    empty.append(skeleton);
+  } else {
+    const start=document.createElement('button');start.className='primary';start.textContent='开始翻译全文';start.onclick=()=>void runTranslation(true);
+    empty.append(start);
+  }
+  return empty;
+}
+async function renderPageResult(number,data) {
+  const version=documentVersion;
+  const count=Object.keys(data.translations).length,active=number===pageNumber;
+  if(!data.complete && !count) {
+    if(!active) return;
+    pruneStartSections(number);
+    const section=resultSection(number),body=section.querySelector('.translation-page-body');
+    body.replaceChildren(translationStart(data));section.hidden=false;syncTranslationSheet();
+    $('page-result').textContent='';renderSummary(data);
+    return;
+  }
+  if(active) pruneStartSections(0);
+  const section=resultSection(number),body=section.querySelector('.translation-page-body');
+  const token=(data.renderToken||0)+1;data.renderToken=token;
+  let crops=data.crops;
+  if(needsPageCanvas(data) && !crops) {
+    if(active && !body.firstElementChild) {
+      body.replaceChildren(loadingLine(`正在准备第 ${number} 页的图表与公式…`));
+      section.hidden=false;syncTranslationSheet();
+    }
+    try { crops=await preparePageCrops(data); }
+    catch(error) { if(active) status(error.message,true); crops=null; }
+    if(token!==data.renderToken || version!==documentVersion) return;
+  }
+  const fragment=document.createDocumentFragment();
   for (const block of data.layout.blocks) {
     if(block.kind==='original') {
       const figure=document.createElement('figure');figure.className='original-block';figure.dataset.blockId=block.id;
-      figure.append(cropOriginal(block,currentCanvas,data.viewport));
-      host.append(figure);
+      const image=crops?.get(block.id);
+      if(image) figure.append(image);
+      else {const note=document.createElement('p');note.className='empty-result';note.textContent='图表暂无法显示';figure.append(note);}
+      fragment.append(figure);
     } else {
       const translated=data.translations[block.id];
       if(!translated) continue;
@@ -137,25 +211,38 @@ function renderResult(data) {
       let end=0;
       for(const match of text.matchAll(/⟦M\d+⟧/g)) {
         p.append(document.createTextNode(text.slice(end,match.index)));
-        const math=block.maths?.find(m=>m.token===match[0]);
-        if(math) {const image=cropOriginal(math,currentCanvas,data.viewport);image.className='inline-math';image.style.width=(math.w*1.3)+'px';p.append(image);}
-        else p.append(document.createTextNode(match[0]));
+        const math=block.maths?.find(item=>item.token===match[0]);
+        if(math) {
+          const image=crops?.get(block.id+'|'+match[0]);
+          if(image) {image.className='inline-math';image.style.width=(math.w*1.3)+'px';p.append(image);}
+          else p.append(document.createTextNode(match[0]));
+        } else p.append(document.createTextNode(match[0]));
         end=match.index+match[0].length;
       }
       p.append(document.createTextNode(text.slice(end)));
-      host.append(p);
+      fragment.append(p);
     }
   }
   if(data.layout.supplements?.length) {
     const details=document.createElement('details');details.className='paper-supplements';
     const summary=document.createElement('summary');summary.textContent='作者、注释与页脚';details.append(summary);
     details.addEventListener('toggle',()=>{
-      if(!details.open || details.childElementCount>1) return;
-      for(const block of data.layout.supplements) {const figure=document.createElement('figure');figure.className='original-block';figure.append(cropOriginal(block,currentCanvas,data.viewport));details.append(figure);}
-    });host.append(details);
+      if(!details.open || details.dataset.filled==='1') return;
+      for(const block of data.layout.supplements) {
+        const image=crops?.get('supplement:'+block.id);
+        if(!image) continue;
+        const figure=document.createElement('figure');figure.className='original-block';figure.append(image);details.append(figure);
+      }
+      details.dataset.filled='1';
+    });fragment.append(details);
   }
-  const remaining=data.layout.blocks.filter(b=>b.kind==='text' && !data.translations[b.id]).length;
-  if(remaining) {const note=document.createElement('p');note.className='translation-pending';note.textContent=busy?'其余段落正在翻译…':`还有 ${remaining} 段未翻译，可点击“翻译本页”继续。`;host.append(note);}
+  const remaining=data.layout.blocks.filter(block=>block.kind==='text' && !data.translations[block.id]).length;
+  if(remaining) {const note=document.createElement('p');note.className='translation-pending';note.textContent=busy?'其余段落正在翻译…':`还有 ${remaining} 段未翻译。`;fragment.append(note);}
+  if(!fragment.childElementCount) fragment.append(loadingLine('本页没有可翻译的正文。'));
+  const scrollTop=$('result-scroll').scrollTop;
+  body.replaceChildren(fragment);section.dataset.hasContent='1';section.hidden=false;syncTranslationSheet();
+  $('result-scroll').scrollTop=scrollTop;
+  if(active) {$('page-result').textContent=data.complete?'已翻译':'翻译中';renderSummary(data);}
 }
 async function showPage(number) {
   if(documentPdf)await pdfView.jump(number);
@@ -165,7 +252,9 @@ async function openDocument(source, title, archive=null) {
   summaryQueued=false;
   const openingOperation=operation;
   pdfNotes.reset();
-  pdfView.reset();lastResultPage=0;
+  pdfView.reset();
+  document.body.classList.remove('has-document');document.title='PDF · 语境翻译';
+  resultSections.clear();$('translation').classList.remove('reading-sheet');
   documentNotes.reset();
   documentFingerprint='';sourceFile=null;restoredPages=new Map();
   documentTargetLang=archive?.targetLang||null;
@@ -214,20 +303,34 @@ async function openDocument(source, title, archive=null) {
     await Promise.all([pdfNotes.load(fingerprint),documentNotes.load(fingerprint)]);
     if(version!==documentVersion)return;
     $('document-title').textContent=title||'PDF 翻译';$('document-title').title=title||'';
+    document.body.classList.add('has-document');document.title=(title||'PDF 翻译')+' · 语境翻译';
     if(source instanceof File)$('pdf-url').value='';
     $('page-count').textContent='/ '+documentPdf.numPages;$('page-number').max=documentPdf.numPages;$('page-number').disabled=false;
     $('empty').hidden=true;setBusy(false);await pdfView.load(documentPdf,archive?.pageNumber||1,archive?.scrollOffset??null);
+    if(version===documentVersion && restoredPages.size) void renderRestoredPages(version);
     if(version===documentVersion)pdfLibrary.setDocument(fingerprint);
     if(archive && version===documentVersion)selectTab(archive.tab);
     if(version===documentVersion)void startAutoTranslation(version,openingOperation);
   } catch(error) {
     if(version!==documentVersion) return;
-    documentPdf=null;setBusy(false);
+    documentPdf=null;setBusy(false);document.body.classList.remove('has-document');document.title='PDF · 语境翻译';
     status(error.name==='PasswordException'?'暂不支持加密 PDF，请先解密后打开':error.message,true);
     if(archive)throw error;
   }
 }
 
+async function renderRestoredPages(version) {
+  const numbers=[...restoredPages.keys()].sort((a,b)=>a-b);
+  for(const number of numbers) {
+    if(version!==documentVersion) return;
+    const saved=restoredPages.get(number);
+    if(!saved || (!saved.complete && !Object.keys(saved.translations||{}).length)) continue;
+    const data=await getPageData(number).catch(()=>null);
+    if(version!==documentVersion) return;
+    if(!data) continue;
+    void renderPageResult(number,data);
+  }
+}
 async function startAutoTranslation(version,op) {
   try {
     const preferences=await chrome.storage.local.get({autoTranslateOnOpen:true});
@@ -274,9 +377,9 @@ async function translatePage(number, version, op) {
   const data=await getPageData(number);
   if(cancelled(version,op) || data.complete) return;
   data.started=true;
-  if(renderedPage===number && currentCanvas) renderResult(data);
+  void renderPageResult(number,data);
   const blocks=data.layout.blocks.filter(b=>b.kind==='text' && !data.translations[b.id]);
-  if(!blocks.length) { data.complete=true;return; }
+  if(!blocks.length) { data.complete=true;void renderPageResult(number,data);return; }
   const ctx=await paperContext(version,op);
   if(!ctx || cancelled(version,op)) return;
   const prev=number>1?(await getPageData(number-1)).layout.text.slice(-1800):'';
@@ -298,9 +401,9 @@ async function translatePage(number, version, op) {
     }
     if(cancelled(version,op)) return;
     Object.assign(data.translations,translated);
-    if(pageNumber===number && renderedPage===number && currentCanvas) renderResult(data);
+    void renderPageResult(number,data);
   }
-  data.complete=true;
+  data.complete=true;void renderPageResult(number,data);
 }
 async function runTranslation(all,automatic=false) {
   if(busy || !documentPdf) return;
@@ -324,7 +427,7 @@ async function runTranslation(all,automatic=false) {
     }
     if(cancelled(version,op)) return;
     const data=await getPageData(pageNumber);
-    if(currentCanvas && renderedPage===pageNumber) renderResult(data);
+    void renderPageResult(pageNumber,data);
     status(all?'全文翻译完成':'本页处理完成');
   } catch(error) { if(!cancelled(version,op)) status(error.message,true); }
   finally { if(!cancelled(version,op)) {setBusy(false);if(summaryQueued && !$('summary').hidden){summaryQueued=false;void showSummary();}} }

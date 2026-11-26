@@ -24,7 +24,9 @@ module.exports=async function testDocumentNotes({page,evaluate,until,go,jump,scr
   await go('attention');await evaluate(page,'document.querySelector("#tab-notes").click()');
   assert.equal(await evaluate(page,'document.querySelector("#document-note-editor").value'),markdown);
   assert.equal(await evaluate(page,'document.querySelectorAll("#source-page .pdf-note-dot").length'),3,'Document notes must not become PDF point annotations');
-  await page.send('Page.reload');await until(page,'!document.querySelector("#document-note-editor").disabled');
+  const firstReloadTime=await evaluate(page,'performance.timeOrigin');
+  await page.send('Page.reload');
+  await until(page,`performance.timeOrigin!==${firstReloadTime} && !document.querySelector("#document-note-editor").disabled && document.querySelector("#document-note-editor").value===${JSON.stringify(markdown)}`);
   assert.equal(await evaluate(page,'document.querySelector("#document-note-editor").value'),markdown);
   console.log('PASS document note tab, Markdown preview, page-independent persistence and PDF isolation');
   await evaluate(page,'document.querySelector("#tab-notes").click()');
@@ -40,7 +42,9 @@ module.exports=async function testDocumentNotes({page,evaluate,until,go,jump,scr
   assert.equal(await evaluate(page,'document.querySelector("#document-note-retry").hidden'),false);
   await evaluate(page,`(async()=>{(await import('/pdf-note-store.mjs')).noteStore.put=window.originalDocumentPut;document.querySelector('#document-note-retry').click();})()`);
   await until(page,'document.querySelector("#document-note-save").textContent==="已保存"');
-  await page.send('Page.reload');await until(page,'!document.querySelector("#document-note-editor").disabled');
+  const secondReloadTime=await evaluate(page,'performance.timeOrigin');
+  await page.send('Page.reload');
+  await until(page,`performance.timeOrigin!==${secondReloadTime} && !document.querySelector("#document-note-editor").disabled && document.querySelector("#document-note-editor").value===${JSON.stringify(finalText)}`);
   assert.equal(await evaluate(page,'document.querySelector("#document-note-editor").value'),finalText);
   assert.equal(calls.length,requests,'Document notes do not call the translation API');
   console.log('PASS document note save failure, draft recovery and durable retry');

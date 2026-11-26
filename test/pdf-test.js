@@ -245,7 +245,7 @@ async function main(){
      await jump(2);await translate();
      const sent=calls.filter(c=>c.task==='translate').flatMap(c=>c.blocks).find(b=>b.text?.startsWith('Recurrent neural networks'));
      assert.ok(sent?.text.includes('architectures [38, 24, 15].'),'Send the complete introduction paragraph to the translator');
-     const translated=await evaluate(page,`document.querySelector('[data-block-id="${report[1].blocks.find(b=>b.text?.startsWith('Recurrent neural networks')).id}"]').textContent`);
+     const translated=await evaluate(page,`document.querySelector('.translation-page[data-page-number="2"] [data-block-id="${report[1].blocks.find(b=>b.text?.startsWith('Recurrent neural networks')).id}"]').textContent`);
      assert.match(translated,/38/);assert.match(translated,/24/);assert.match(translated,/15/);
      await screenshot(`pdf-${name}-page2-${real?'real':'mock'}`);
      console.log('PASS complete introduction with wrapped citations');
@@ -255,7 +255,7 @@ async function main(){
    assert.ok(original);
    const samePixels=await evaluate(page,`(()=>{
      const b=${JSON.stringify(original)},src=document.querySelector('#source-page > canvas');
-     const dst=document.querySelector('[data-block-id="'+b.id+'"] canvas');
+     const dst=document.querySelector('.translation-page[data-page-number="3"] [data-block-id="'+b.id+'"] canvas');
      const actualScale=src.width/${report[2].width};
      const x=Math.max(0,Math.floor(b.x*actualScale)),y=Math.max(0,Math.floor(b.y*actualScale));
      const a=src.getContext('2d').getImageData(x,y,dst.width,dst.height).data;
@@ -269,7 +269,7 @@ async function main(){
     await jump(4);delayNext=true;
     await evaluate(page,'document.querySelector("#translate-page").click()');await sleep(300);
     await evaluate(page,'document.querySelector("#stop").click()');await sleep(1800);
-    assert.equal(await evaluate(page,'document.querySelectorAll(".translated-block:not(.source-text)").length'),0);
+    assert.equal(await evaluate(page,'document.querySelectorAll(\'.translation-page[data-page-number="4"] .translated-block:not(.source-text)\').length'),0);
     console.log('PASS stop ignores late response');
     failNext=true;await translate();console.log('PASS one-time API failure retries');
     await evaluate(page,'document.querySelector("#translate-all").click()');

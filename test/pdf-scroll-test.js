@@ -4,18 +4,23 @@ module.exports=async function testContinuousScroll({page,evaluate,until,go,jump,
   assert.equal(await evaluate(page,'document.querySelectorAll("#prev, #next").length'),0,'Arrow paging controls should be removed');
   assert.equal(await evaluate(page,'document.querySelectorAll("#source-pages .pdf-page").length'),15);
   await translate();const first=await evaluate(page,'document.querySelector("#translation").textContent');
-  await jump(2);await translate();const second=await evaluate(page,'document.querySelector("#translation").textContent');
-  assert.notEqual(first,second);await jump(1);
+  await jump(2);await translate();
+  const combined=await evaluate(page,'document.querySelector("#translation").textContent');
+  const second=await evaluate(page,'document.querySelector(\'.translation-page[data-page-number="2"]\').textContent');
+  assert.ok(second && second!==first,'Page 2 translation must be present');
+  assert.ok(combined.startsWith(first),'Page 1 translation must stay above page 2');
+  assert.ok(combined.includes(second),'Page 2 translation must be appended below page 1');
+  await jump(1);
   const count=calls.length;
   const wheel=await evaluate(page,`(()=>{const p=document.querySelector('#source-scroll').getBoundingClientRect(),s=document.querySelector('#source-page').getBoundingClientRect();return {x:p.left+p.width/2,y:p.top+p.height/2,deltaY:s.height+60};})()`);
   await page.send('Input.dispatchMouseEvent',{type:'mouseWheel',...wheel,deltaX:0});
   await until(page,'document.querySelector("#status").textContent.startsWith("第 2 页")');
-  assert.equal(await evaluate(page,'document.querySelector("#translation").textContent'),second);
+  assert.equal(await evaluate(page,'document.querySelector("#translation").textContent'),combined);
   assert.equal(await evaluate(page,'document.querySelector("#source-page").dataset.pageNumber'),'2');
   assert.equal(await evaluate(page,'document.querySelectorAll("#source-page .pdf-note-dot").length'),1);
   await page.send('Input.dispatchMouseEvent',{type:'mouseWheel',x:wheel.x,y:wheel.y,deltaX:0,deltaY:-wheel.deltaY});
   await until(page,'document.querySelector("#status").textContent.startsWith("第 1 页")');
-  assert.equal(await evaluate(page,'document.querySelector("#translation").textContent'),first);
+  assert.equal(await evaluate(page,'document.querySelector("#translation").textContent'),combined);
   assert.equal(calls.length,count,'Scrolling should reuse translations without another API call');
   // Far-away pages are placeholders, and rendering them releases old canvases.
   await evaluate(page,`(()=>{const s=document.querySelector('#source-scroll'),p=document.querySelector('.pdf-page[data-page-number="12"]');s.scrollTop+=p.getBoundingClientRect().top-s.getBoundingClientRect().top;})()`);
@@ -24,8 +29,9 @@ module.exports=async function testContinuousScroll({page,evaluate,until,go,jump,
   assert.equal(await evaluate(page,'!!document.querySelector(".pdf-page[data-page-number=\\"1\\"] > canvas")'),false);
   await jump(2);
   assert.equal(await evaluate(page,'document.querySelectorAll("#source-page .pdf-note-dot").length'),1,'Notes must remount after a page is evicted');
-  assert.equal(await evaluate(page,'document.querySelector("#translation").textContent'),second);
-  console.log('PASS wheel-based continuous reading, matching translation, cached pages and bounded canvas memory');
+  const kept=await evaluate(page,'[...document.querySelectorAll(".translation-page")].filter(s=>["1","2"].includes(s.dataset.pageNumber)).map(s=>s.textContent).join("")');
+  assert.equal(kept,combined,'Finished page 1 and 2 translations must remain above the new page');
+  console.log('PASS wheel-based continuous reading, appended translations, cached pages and bounded canvas memory');
 
   // Keep both pages visible, then place a note on page 2 while page 1 is active.
   await evaluate(page,`(()=>{const s=document.querySelector('#source-scroll'),p=document.querySelector('.pdf-page[data-page-number="2"]');s.scrollTop+=p.getBoundingClientRect().top-(s.getBoundingClientRect().bottom-180);})()`);

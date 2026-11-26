@@ -150,7 +150,7 @@ export function createPdfLibrary({capture,restore,openPdf,available}) {
   $('library-sidebar-save').onclick=()=>$('library-open').click();
   $('library-tree-search').oninput=navigation;
   sidebar(innerWidth>1100);navigation();controls();
-  matchMedia('(max-width:1100px)').addEventListener('change',event=>{if(event.matches)sidebar(false);});
+  matchMedia('(max-width:1100px)').addEventListener('change',event=>{sidebar(!event.matches);});
   window.addEventListener('beforeunload',event=>{if(working){event.preventDefault();event.returnValue='';}});
   return {update:controls,setDocument(id){currentId=id;currentPath='';savePath='default';navigation();controls();}};
 }

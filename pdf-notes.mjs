@@ -27,7 +27,7 @@ export function createPdfNotes({onInteraction=()=>{}}={}) {
     placing=value && !!documentId && !!page;
     $('note-add').setAttribute('aria-pressed',String(placing));
     $('note-palette').hidden=!placing;source.classList.toggle('placing-note',placing);
-    $('note-add').textContent=placing?'点击原文放置':'添加笔记';
+    $('note-add').textContent=placing?'点击原文放置':'在原文添加笔记';
     for(const b of $('note-palette').querySelectorAll('button')) b.setAttribute('aria-pressed',String(b.dataset.color===color));
     if(placing) {onInteraction();close();}
   }

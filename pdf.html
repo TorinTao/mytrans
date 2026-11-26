@@ -13,9 +13,6 @@
   <div class="reader-controls">
     <label for="page-number" class="quiet">页码</label><input id="page-number" type="number" min="1" value="1" aria-label="跳转页码" disabled><span id="page-count">/ —</span>
     <button id="translate-page" class="primary" disabled>翻译本页</button><button id="translate-all" disabled>翻译全文</button><button id="stop" hidden>停止</button>
-    <div id="note-tools"><button id="note-add" aria-pressed="false" disabled>添加笔记</button><div id="note-palette" class="note-colors" aria-label="笔记颜色" hidden></div></div>
-    <span id="note-undo-bar" hidden>已删除笔记 <button id="note-undo">撤销</button></span>
-    <span id="status" role="status" aria-live="polite">打开一篇论文开始阅读</span>
   </div>
   <div class="reader-workspace">
   <aside id="library-sidebar" aria-label="论文资料导航">
@@ -30,12 +27,14 @@
   <main class="reader-panes">
     <section class="reader-pane"><div class="pane-heading"><span>原文</span><span class="quiet">选中文字即可翻译</span></div><div id="source-scroll" tabindex="0" aria-label="PDF 连续阅读区域"><div id="source-pages"></div><p id="empty">打开本地 PDF，或粘贴论文链接。</p></div></section>
     <section class="reader-pane"><div class="pane-heading"><div role="tablist" aria-label="阅读模式"><button id="tab-translation" role="tab" aria-selected="true" aria-controls="translation">译文</button><button id="tab-summary" role="tab" aria-selected="false" aria-controls="summary">本页小结</button><button id="tab-notes" role="tab" aria-selected="false" aria-controls="notes">笔记</button></div><span id="page-result" class="quiet"></span></div><div id="result-scroll"><div id="translation" role="tabpanel" aria-labelledby="tab-translation"><p class="empty-result">译文将显示在这里。</p></div><div id="summary" role="tabpanel" aria-labelledby="tab-summary" hidden></div><div id="notes" role="tabpanel" aria-labelledby="tab-notes" hidden>
+      <div class="note-tab-tools"><button id="note-add" aria-pressed="false" disabled>在原文添加笔记</button><div id="note-palette" class="note-colors" aria-label="笔记颜色" hidden></div><span id="note-undo-bar" hidden>已删除笔记 <button id="note-undo">撤销</button></span></div>
       <div class="document-note-heading"><strong>全文笔记</strong><span id="document-note-save" role="status">打开 PDF 后开始记录</span><button id="document-note-retry" hidden>重试</button></div>
       <label for="document-note-editor" class="document-note-label">Markdown</label><textarea id="document-note-editor" maxlength="100000" spellcheck="false" disabled placeholder="# 阅读笔记&#10;&#10;记录这篇论文的核心想法、疑问与收获…"></textarea>
       <div id="document-note-preview" class="note-markdown reading-sheet" aria-label="全文笔记实时预览"><p class="note-empty">写下想法、疑问或阅读要点…</p></div>
     </div></div></section>
   </main>
   </div>
+  <div id="status" role="status" aria-live="polite">打开一篇论文开始阅读</div>
   <div id="selection-popup" hidden><div class="selection-head"><strong id="selection-title" hidden>划词翻译</strong><button id="selection-translate" class="primary" hidden>重试</button><button id="selection-close" aria-label="关闭">×</button></div><p id="selection-result" role="status"></p><button id="selection-copy" hidden>复制译文</button></div>
   <aside id="note-card" role="dialog" aria-labelledby="note-title" hidden>
     <div class="note-head"><strong id="note-title">笔记</strong><div id="note-colors" class="note-colors" aria-label="更改笔记颜色"></div><button id="note-close" aria-label="关闭笔记">×</button></div>

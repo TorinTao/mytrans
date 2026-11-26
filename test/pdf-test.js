@@ -166,6 +166,27 @@ async function main(){
     await sleep(500);
     assert.ok(await evaluate(page,`Math.abs(document.querySelector('#source-scroll').clientWidth-${before.left})<8`),'Double-click should restore the centered split');
     console.log('PASS draggable pane divider resizes the PDF and translation panes');
+    const tabOrder=()=>evaluate(page,'[...document.querySelectorAll("#tab-translation,#tab-summary,#tab-notes")].map(tab=>tab.id)');
+    const tabBox=id=>evaluate(page,`(()=>{const r=document.querySelector("#${id}").getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2,left:r.left,right:r.right};})()`);
+    const dragTab=async(from,to,after=false)=>{
+      const a=await tabBox(from),b=await tabBox(to),x=after?b.right-4:b.left+4;
+      await page.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:a.x,y:a.y});
+      await page.send('Input.dispatchMouseEvent',{type:'mousePressed',x:a.x,y:a.y,button:'left',clickCount:1});
+      await page.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:a.x+10,y:a.y,button:'left',buttons:1});
+      await page.send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y:b.y,button:'left',buttons:1});
+      await page.send('Input.dispatchMouseEvent',{type:'mouseReleased',x,y:b.y,button:'left',clickCount:1});
+      await sleep(150);
+    };
+    assert.deepEqual(await tabOrder(),['tab-translation','tab-summary','tab-notes']);
+    await dragTab('tab-notes','tab-translation');
+    assert.deepEqual(await tabOrder(),['tab-notes','tab-translation','tab-summary'],'Dragging a tab must move it in the tab strip');
+    assert.deepEqual(await evaluate(page,'JSON.parse(localStorage.getItem("context-translate:tabs:right"))'),['tab-notes','tab-translation','tab-summary'],'Tab order must persist');
+    await go('attention');
+    assert.deepEqual(await tabOrder(),['tab-notes','tab-translation','tab-summary'],'Reloading must restore the saved tab order');
+    await dragTab('tab-notes','tab-summary',true);
+    assert.deepEqual(await tabOrder(),['tab-translation','tab-summary','tab-notes'],'A dragged tab must be movable back');
+    await evaluate(page,'document.activeElement?.blur()');
+    console.log('PASS browser-style draggable tabs');
    }
    // Inspect every page using real PDF.js operator lists and text/fonts.
    const report=await evaluate(page,`(async()=>{
@@ -196,6 +217,7 @@ async function main(){
    fs.writeFileSync(path.join(__dirname,`pdf-layout-${name}.json`),JSON.stringify(report,null,2));
    console.log('PASS all-page graphics exclusion:',name,report.length,'pages;',report.map(r=>`${r.page}:${r.text}/${r.original}`).join(' '));
    await translate();console.log('PASS contextual page translation:',name);
+   await evaluate(page,'document.activeElement?.blur()');
    await screenshot(`pdf-${name}-${real?'real':'mock'}`);
    await evaluate(page,'document.querySelector("#tab-summary").click()');await until(page,'document.querySelector("#status").textContent==="全文小结已生成"',240000);
    assert.ok(await evaluate(page,'document.querySelector("#summary").textContent.length>15'));

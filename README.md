@@ -2,6 +2,12 @@
 
 <p align="center"><img src="docs/screenshots/logo.png" width="340" alt="logo" /></p>
 
+<p align="center">
+  <a href="https://github.com/TorinTao/mytrans/releases/latest"><img alt="Release v1.12.1" src="https://img.shields.io/badge/release-v1.12.1-e879a4"></a>
+  <img alt="Chrome Manifest V3" src="https://img.shields.io/badge/Chrome-MV3-4285f4">
+  <img alt="Chrome 116+" src="https://img.shields.io/badge/Chrome-116%2B-4285f4">
+</p>
+
 一个**自带 API Key** 的 Chrome 双语翻译扩展，浅色白粉界面。
 
 - **默认快速翻译**：不分析语境、不开启思考，只看当前可视区，速度快、费用低
@@ -15,6 +21,20 @@
 - **本地资料库**：自选保存目录，导出 PDF / HTML / Markdown 译文和笔记，离线恢复阅读进度与译文
 
 > 翻译能力走你自己的 DeepSeek（或任意 OpenAI 兼容）账号，Key 只保存在本机浏览器，不会上传到任何第三方仓库或服务。
+
+## 最近更新
+
+### v1.12.1（2026-11-26）
+
+- 修复本地资料库无法新建文件夹的问题：选择根目录和重新连接目录时都会申请读写权限
+- 新建、重命名输入框增加 `✓` / `×` 按钮，不再只能靠 `Enter` 确认
+- 重名、权限不足等失败原因直接显示在输入框下方，并保留输入内容方便修改
+- 中文输入法选词时按 `Enter` 不会误提交
+
+### v1.12.0
+
+- PDF 阅读器的原文 / 本地、译文 / 全文小结 / 笔记改为浏览器式页签
+- 页签可拖动换位，也可用 `Alt+←/→` 移动，刷新或重新打开后保持顺序
 
 ## 预览
 
@@ -56,9 +76,11 @@
 
 ## 安装
 
+> 当前版本 **v1.12.1**。可以直接从 [Releases](https://github.com/TorinTao/mytrans/releases/latest) 下载 zip，解压后加载；也可以从源码加载。
+
 1. 打开 `chrome://extensions`（Edge 为 `edge://extensions`）
 2. 右上角开启 **开发者模式**
-3. 点 **加载已解压的扩展程序**，选择本仓库目录（包含 `manifest.json` 的那一层）
+3. 点 **加载已解压的扩展程序**，选择包含 `manifest.json` 的目录；如果下载的是 Release 压缩包，先解压再选择解压后的文件夹
 4. 首次安装会自动打开设置页；没有的话点扩展图标 → 设置
 
 > 从源码加载，Chrome 商店之外无法一键安装；后续更新代码后在扩展页点刷新 ↻ 即可。
@@ -141,7 +163,7 @@ root
 
 ![可视化选择保存文件夹](docs/screenshots/pdf-folder-picker.png)
 
-`node test/pdf-test.js --extension --tree` 使用真实 Chromium 文件读写验证默认保存、创建嵌套目录、取消选择、无效名称、指定位置另存、导航恢复、更新原目录、搜索、**原文 / 本地** 切换，文件夹的新建、行内重命名、递归删除和 `F2` / `Delete` 快捷键，以及页签栏 **保存文件** 按钮。
+`node test/pdf-test.js --extension --tree` 使用真实 Chromium 文件读写验证默认保存、创建嵌套目录、取消选择、无效名称、指定位置另存、导航恢复、更新原目录、搜索、**原文 / 本地** 切换，文件夹的新建、行内重命名、`✓` 确认按钮、重名错误就地提示、递归删除和 `F2` / `Delete` 快捷键，以及页签栏 **保存文件** 按钮。
 
 每个保存版本包含：
 

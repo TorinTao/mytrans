@@ -34,7 +34,7 @@
     headingDisplay: 'follow', // 标题：follow 同正文 | replace 覆盖原文 | bilingual 双语对照
     animation: true, // 翻译中的段落高亮动画
     selectionTranslate: true, // 划词翻译
-    explainEnabled: true // 概念解释（中译中）：自动标出难懂术语，点 💡 查看通俗解释
+    explainEnabled: true // 概念解释（中译中）：自动标出难懂术语，点 💡 看外行版详解，可再点“再简单点”
   };
 
   const MATH_SELECTOR = [
@@ -722,6 +722,7 @@
   const EXPLAIN_MAX_PER_BLOCK = 2;
   const EXPLAIN_CHUNK_BLOCKS = 4;
   const EXPLAIN_CHUNK_CHARS = 2200;
+  const EXPLAIN_CARD_WIDTH = 480;
 
   let explainCard = null;
   let explainBadgeActive = null;
@@ -748,7 +749,7 @@
 
   function positionExplainCard(card, rect) {
     const margin = 12;
-    const width = Math.min(390, window.innerWidth - margin * 2);
+    const width = Math.min(EXPLAIN_CARD_WIDTH, window.innerWidth - margin * 2);
     card.style.width = width + 'px';
     let left = Math.min(Math.max(rect.left, margin), Math.max(margin, window.innerWidth - width - margin));
     let top = rect.bottom + 8;
@@ -760,6 +761,21 @@
       top = above >= margin ? above : Math.max(margin, window.innerHeight - height - margin);
       card.style.top = top + 'px';
     }
+  }
+
+  function appendExplainSection(parent, className, label, text) {
+    if (!text) return;
+    const section = document.createElement('div');
+    section.className = 'ctx-explain-section ' + className;
+    const labelEl = document.createElement('div');
+    labelEl.className = 'ctx-explain-label';
+    labelEl.textContent = label;
+    const body = document.createElement('p');
+    body.className = 'ctx-explain-body';
+    body.textContent = text;
+    section.appendChild(labelEl);
+    section.appendChild(body);
+    parent.appendChild(section);
   }
 
   function appendExplainItem(list, concept) {
@@ -780,23 +796,138 @@
     }
     item.appendChild(termRow);
 
+    if (concept.full) {
+      const full = document.createElement('p');
+      full.className = 'ctx-explain-full';
+      full.textContent = concept.full;
+      item.appendChild(full);
+    }
+
     if (concept.short) {
+      const lead = document.createElement('div');
+      lead.className = 'ctx-explain-lead';
+      const leadLabel = document.createElement('div');
+      leadLabel.className = 'ctx-explain-label';
+      leadLabel.textContent = '一句话';
       const short = document.createElement('p');
       short.className = 'ctx-explain-short';
       short.textContent = concept.short;
-      item.appendChild(short);
+      lead.appendChild(leadLabel);
+      lead.appendChild(short);
+      item.appendChild(lead);
     }
-    const detail = document.createElement('p');
-    detail.className = 'ctx-explain-detail';
-    detail.textContent = concept.explanation;
-    item.appendChild(detail);
-    if (concept.example) {
-      const example = document.createElement('p');
-      example.className = 'ctx-explain-example';
-      example.textContent = '例：' + concept.example;
-      item.appendChild(example);
-    }
+
+    appendExplainSection(item, 'ctx-explain-analogy', '打个比方', concept.analogy);
+    appendExplainSection(item, 'ctx-explain-role', '在这篇论文里', concept.role);
+    appendExplainSection(item, 'ctx-explain-detail', '拆开说', concept.explanation);
+    appendExplainSection(item, 'ctx-explain-misconception', '容易误会', concept.misconception);
+    appendExplainSection(item, 'ctx-explain-example', '一个例子', concept.example);
+
+    const actions = document.createElement('div');
+    actions.className = 'ctx-explain-actions';
+    const simplify = document.createElement('button');
+    simplify.type = 'button';
+    simplify.className = 'ctx-explain-simplify';
+    simplify.textContent = '还是不懂？再简单点';
+    simplify.title = '会再请求一次 AI，换一种更通俗的讲法';
+    const simplifyState = document.createElement('span');
+    simplifyState.className = 'ctx-explain-simplify-state';
+    simplifyState.setAttribute('aria-live', 'polite');
+    simplify.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      void simplifyConcept(concept, item, simplify, simplifyState);
+    });
+    actions.appendChild(simplify);
+    actions.appendChild(simplifyState);
+    item.appendChild(actions);
+
     list.appendChild(item);
+  }
+
+  function appendSimplerContent(item, simpler) {
+    const box = document.createElement('div');
+    box.className = 'ctx-explain-simpler';
+    const label = document.createElement('div');
+    label.className = 'ctx-explain-simpler-label';
+    label.textContent = '换个更简单的说法';
+    box.appendChild(label);
+    if (simpler.short) {
+      const short = document.createElement('p');
+      short.className = 'ctx-explain-short ctx-explain-simpler-short';
+      short.textContent = simpler.short;
+      box.appendChild(short);
+    }
+    appendExplainSection(box, 'ctx-explain-analogy', '再打个比方', simpler.analogy);
+    appendExplainSection(box, 'ctx-explain-detail', '掰开揉碎', simpler.explanation);
+    appendExplainSection(box, 'ctx-explain-example', '一个例子', simpler.example);
+    item.appendChild(box);
+    return box;
+  }
+
+  function refreshExplainPosition() {
+    if (!explainCard || !explainBadgeActive || !explainBadgeActive.isConnected) return;
+    positionExplainCard(explainCard, explainBadgeActive.getBoundingClientRect());
+  }
+
+  async function simplifyConcept(concept, item, button, statusEl) {
+    if (button.disabled) return;
+    const gen = state.explainGen;
+    const originalText = button.textContent;
+    button.disabled = true;
+    button.textContent = '正在换一种说法…';
+    statusEl.textContent = '';
+    try {
+      const content = await sendChat(
+        [
+          {
+            role: 'system',
+            content: [
+              '你是耐心的论文讲解助手。读者完全没学过这个领域，上一版解释他仍然没看懂。',
+              '请只针对同一个概念重讲一次，必须比上一版更具体、更生活化：',
+              '1. 不要重复上一版的句子和类比，换一个日常场景；',
+              '2. 把机制拆成 2~3 个连续动作，每一步只说一件事；',
+              '3. 禁止使用没有当场解释的术语；遇到缩写先写全称；',
+              '4. short 25 字内，analogy 60 字内，explanation 120~260 字，example 80 字内。',
+              '只输出 JSON：{"short":"","analogy":"","explanation":"","example":""}。'
+            ].join('\n')
+          },
+          {
+            role: 'user',
+            content: JSON.stringify({
+              term: concept.term,
+              full: concept.full || '',
+              kind: concept.kind,
+              previous: {
+                short: concept.short,
+                analogy: concept.analogy,
+                explanation: concept.explanation,
+                example: concept.example
+              },
+              paragraph: String(concept.context || '').slice(0, 1200)
+            })
+          }
+        ],
+        { purpose: 'explainSimpler', temperature: 0.5, maxTokens: 1800, jsonMode: true, thinking: 'off' }
+      );
+      if (gen !== state.explainGen || !item.isConnected) return;
+      const simpler = sanitizeSimpler(parseJSON(content));
+      if (!simpler.explanation) throw new Error('没有拿到新的解释');
+      const box = appendSimplerContent(item, simpler);
+      button.remove();
+      statusEl.remove();
+      refreshExplainPosition();
+      if (explainCard && box) {
+        const cardRect = explainCard.getBoundingClientRect();
+        const boxRect = box.getBoundingClientRect();
+        explainCard.scrollTop = Math.max(0, explainCard.scrollTop + boxRect.top - cardRect.top - 8);
+      }
+    } catch (err) {
+      if (gen !== state.explainGen || !item.isConnected) return;
+      button.disabled = false;
+      button.textContent = originalText;
+      statusEl.textContent = '没换成功：' + (err && err.message ? err.message : String(err));
+    }
   }
 
   function openExplainCard(badge, concepts) {
@@ -808,9 +939,16 @@
 
     const head = document.createElement('div');
     head.className = 'ctx-explain-head';
+    const heading = document.createElement('div');
+    heading.className = 'ctx-explain-heading';
     const title = document.createElement('span');
     title.className = 'ctx-explain-title';
     title.textContent = '概念解释 · ' + concepts.length;
+    const sub = document.createElement('span');
+    sub.className = 'ctx-explain-sub';
+    sub.textContent = '给完全没学过这个领域的人';
+    heading.appendChild(title);
+    heading.appendChild(sub);
     const close = document.createElement('button');
     close.type = 'button';
     close.className = 'ctx-explain-close';
@@ -821,7 +959,7 @@
       e.stopPropagation();
       closeExplainCard();
     });
-    head.appendChild(title);
+    head.appendChild(heading);
     head.appendChild(close);
     card.appendChild(head);
 
@@ -832,7 +970,7 @@
 
     const foot = document.createElement('div');
     foot.className = 'ctx-explain-foot';
-    foot.textContent = 'AI 通俗解释，仅供参考';
+    foot.textContent = 'AI 通俗讲解，仅辅助理解；关键结论请回看原文或 PDF';
     card.appendChild(foot);
 
     card.addEventListener('mousedown', (e) => e.stopPropagation());
@@ -851,7 +989,8 @@
     const badge = document.createElement('button');
     badge.type = 'button';
     badge.className = 'ctx-explain-badge ctx-ui';
-    badge.title = '查看通俗解释';
+    badge.title = '有 ' + concepts.length + ' 个词可能看不懂，点开看大白话讲解';
+    badge.setAttribute('aria-label', '查看 ' + concepts.length + ' 个概念的通俗解释');
     badge.textContent = '💡 ' + concepts.length;
     badge.addEventListener('mousedown', (e) => {
       e.preventDefault();
@@ -886,26 +1025,43 @@
       const block = byId.get(String(item.id));
       if (!block) continue;
       const term = explainTextField(item.term, 80);
-      const explanation = explainTextField(item.explanation || item.detail || '', 600);
+      const explanation = explainTextField(item.explanation || item.detail || '', 1200);
       if (!term || explanation.length < 15) continue;
       let group = groups.get(block.el);
       if (!group) {
-        group = { block, concepts: [], terms: new Set() };
+        const translated = normalizeText(translationHost(block.el)) || block.text;
+        group = { block, concepts: [], terms: new Set(), context: translated.slice(0, 1200) };
         groups.set(block.el, group);
       }
       if (group.concepts.length >= EXPLAIN_MAX_PER_BLOCK) continue;
+      if (group.context && !group.context.toLowerCase().includes(term.toLowerCase())) continue;
       const key = term.toLowerCase();
       if (group.terms.has(key)) continue;
       group.terms.add(key);
+      const full = explainTextField(item.full, 120);
       group.concepts.push({
         term,
         kind: explainTextField(item.kind, 12) || '概念',
-        short: explainTextField(item.short || item.gloss || '', 120),
+        full: full && full.toLowerCase() !== term.toLowerCase() ? full : '',
+        short: explainTextField(item.short || item.gloss || '', 160),
+        analogy: explainTextField(item.analogy, 240),
+        role: explainTextField(item.role, 240),
         explanation,
-        example: explainTextField(item.example, 200)
+        misconception: explainTextField(item.misconception, 240),
+        example: explainTextField(item.example, 240),
+        context: group.context
       });
     }
     return Array.from(groups.values());
+  }
+
+  function sanitizeSimpler(data) {
+    return {
+      short: explainTextField(data && data.short, 160),
+      analogy: explainTextField(data && data.analogy, 240),
+      explanation: explainTextField(data && (data.explanation || data.detail), 1000),
+      example: explainTextField(data && data.example, 240)
+    };
   }
 
   async function explainChunk(chunk, gen) {
@@ -914,16 +1070,23 @@
     const ctx = state.context || {};
     const topic = [ctx.topic, ctx.domain].filter(Boolean).join(' · ');
     const lines = [
-      '你是耐心的论文讲解助手，专门做「中译中」：把译文里难懂的概念用通俗中文讲清楚。',
-      '读者有基本理工科背景，但不熟悉这篇论文的细分领域。',
+      '你是耐心的论文讲解助手，专门把论文里的“行话”讲成大白话。',
+      '读者是聪明但零基础的门外汉：有生活常识，没学过这个细分领域；不认识缩写，看到统计、数学名词和作者自造的说法就容易卡住。',
+      '你的目标不是写百科词条，而是帮他在当前这段话里真正读懂。',
       '要求：',
-      '1. 只挑真正影响理解的术语、缩写、特定表达或概念，每段最多 2 个；日常词（模型、训练、数据、方法、结果）不要解释。',
-      '2. term 必须是段落中原文出现的词或短语，保持原样（英文术语保留英文）。',
-      '3. short 用一句话给直觉，30 字以内。',
-      '4. explanation 用 60~180 字说明：它是什么、为什么重要/怎么用；不要用术语解释术语，尽量打比方、举生活化例子。',
-      '5. example 可选，一个具体例子或场景，60 字以内。',
-      '6. 没有需要解释的内容就返回空数组。',
-      '只输出 JSON：{"concepts":[{"id":1,"term":"","kind":"术语|缩写|概念|表达","short":"","explanation":"","example":""}]}',
+      '1. 每段最多挑 2 个最挡路的词，优先缩写、领域术语、统计/数学概念、作者自造词；日常词（模型、训练、数据、方法、结果、实验）不要解释。',
+      '2. term 必须逐字出现在该段译文中，保持原样；如果它是缩写，term 写缩写本身。',
+      '3. short：一句大白话，25 字以内，完全不用行话，不要用“是指/指的是”开头。',
+      '4. analogy：一个具体的生活类比（做饭、考试、体检、快递、排队等），60 字以内，让读者先有画面。',
+      '5. role：放回这篇论文——作者为什么需要它、它帮作者回答什么问题，80 字以内。',
+      '6. explanation：140~280 字，至少 4 句话，按三步讲：它解决什么问题 → 怎么运作（拆成 2~3 个动作）→ 它和相近概念的区别。每句尽量短，不许用术语解释术语；必须用的词要当场用括号解释。不要压缩成一句百科定义。',
+      '7. role 和 misconception 也要说人话：第一次出现的领域词，紧跟一句括号里的白话解释。',
+      '8. 如果概念涉及公式或数学符号，先用一句话说清公式在算什么，再逐个解释符号；不要把公式直接丢给读者。',
+      '9. misconception：外行最常见的误解，或“它不是什么”，80 字以内；没有就返回空字符串。',
+      '10. full：缩写或英文术语写成“英文全称（中文）”，例如 “latent variable（潜在变量）”；没有就返回空字符串。',
+      '11. example：一个具体、能验证的例子，80 字以内；没有就返回空字符串。',
+      '12. 没有需要解释的内容就返回空数组。',
+      '只输出 JSON：{"concepts":[{"id":1,"term":"","kind":"术语|缩写|概念|表达","full":"","short":"","analogy":"","role":"","explanation":"","misconception":"","example":""}]}',
       'id 必须与输入 blocks 的 id 对应。'
     ];
     if (title) lines.push('文章标题：' + title);
@@ -933,7 +1096,7 @@
         { role: 'system', content: lines.join('\n') },
         { role: 'user', content: JSON.stringify(payload) }
       ],
-      { purpose: 'explain', temperature: 0.3, maxTokens: 3000, jsonMode: true, thinking: 'off' }
+      { purpose: 'explain', temperature: 0.3, maxTokens: 4000, jsonMode: true, thinking: 'off' }
     );
     if (gen !== state.explainGen) return;
     const groups = sanitizeConcepts(parseJSON(content), chunk);
@@ -999,41 +1162,37 @@
     }
   }
 
-  function maybeExplain(blocks) {
-    if (state.settings.explainEnabled === false) return;
-    if (state.explainCount + state.explainQueue.length >= EXPLAIN_MAX_BLOCKS) return;
+  // 扫描译文块，挑出还没解释过的段落；浮标只挂在译文末尾。
+  function collectExplainCandidates(elements, limit) {
     const candidates = [];
-    for (const block of blocks) {
-      if (!block || !block.el || !block.el.isConnected || block.toc) continue;
-      if (/^H[1-6]$/.test(block.el.tagName)) continue;
-      if (block.el.dataset.ctxExplained === '1' || block.el.dataset.ctxExplainQueued === '1') continue;
-      const host = translationHost(block.el);
+    for (const el of elements) {
+      if (candidates.length >= limit) break;
+      if (!el || !el.isConnected || !el.closest) continue;
+      if (el.closest('.ctx-ui')) continue;
+      if (/^H[1-6]$/.test(el.tagName)) continue;
+      if (el.dataset.ctxExplained === '1' || el.dataset.ctxExplainQueued === '1') continue;
+      const host = translationHost(el);
       if (!host) continue;
       const text = normalizeText(host);
       if (text.length < 30 || text.length > 1500 || !meaningful(text)) continue;
-      block.el.dataset.ctxExplainQueued = '1';
-      candidates.push({ el: block.el, host, text });
-      if (candidates.length >= 6) break;
+      el.dataset.ctxExplainQueued = '1';
+      candidates.push({ el, text });
     }
-    enqueueExplain(candidates);
+    return candidates;
+  }
+
+  function maybeExplain(blocks) {
+    if (state.settings.explainEnabled === false) return;
+    if (state.explainCount + state.explainQueue.length >= EXPLAIN_MAX_BLOCKS) return;
+    const elements = blocks.filter((block) => block && block.el && !block.toc).map((block) => block.el);
+    enqueueExplain(collectExplainCandidates(elements, 6));
   }
 
   // 手动打开概念解释（例如翻译完成后才打开开关）：扫描页面上已有的译文
   function explainTranslated() {
-    const candidates = [];
     state.explainCount = 0;
-    document.querySelectorAll('[data-ctx-done="1"]').forEach((el) => {
-      if (candidates.length >= 12) return;
-      if (el.closest('.ctx-ui')) return;
-      if (/^H[1-6]$/.test(el.tagName)) return;
-      if (el.dataset.ctxExplained === '1' || el.dataset.ctxExplainQueued === '1') return;
-      const host = translationHost(el);
-      if (!host) return;
-      const text = normalizeText(host);
-      if (text.length < 30 || text.length > 1500 || !meaningful(text)) return;
-      el.dataset.ctxExplainQueued = '1';
-      candidates.push({ el, host, text });
-    });
+    const elements = Array.from(document.querySelectorAll('[data-ctx-done="1"]'));
+    const candidates = collectExplainCandidates(elements, 12);
     enqueueExplain(candidates);
     return { ok: true, queued: candidates.length };
   }

@@ -89,7 +89,7 @@ async function main() {
     page = await cdp(targets.find((t) => t.type === 'page').webSocketDebuggerUrl);
     await page.send('Page.enable');
     await page.send('Runtime.enable');
-    await page.send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 760, deviceScaleFactor: 1, mobile: false });
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
     await page.send('Page.navigate', { url: 'http://127.0.0.1:' + port + '/test/explain.html' });
     await sleep(700);
     await evalIn(page, `window.__ctxTranslate.startTranslate({}).then(function (r) { return JSON.stringify(r); })`);

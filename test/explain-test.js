@@ -142,20 +142,88 @@ async function main() {
       `(() => {
         const card = document.querySelector('.ctx-explain-card');
         const items = card ? Array.from(card.querySelectorAll('.ctx-explain-item')) : [];
+        const first = items[0];
+        const body = (selector) => {
+          const node = first && first.querySelector(selector);
+          return node ? node.textContent : '';
+        };
         return JSON.stringify({
           exists: !!card,
           items: items.length,
           title: card ? card.querySelector('.ctx-explain-title').textContent : '',
+          sub: card ? card.querySelector('.ctx-explain-sub').textContent : '',
           terms: items.map((it) => it.querySelector('.ctx-explain-term-text').textContent),
-          firstDetail: items[0] ? items[0].querySelector('.ctx-explain-detail').textContent : '',
-          firstExample: items[0] && items[0].querySelector('.ctx-explain-example') ? items[0].querySelector('.ctx-explain-example').textContent : '',
+          firstFull: first ? first.querySelector('.ctx-explain-full').textContent : '',
+          labels: first ? Array.from(first.querySelectorAll('.ctx-explain-label')).map((el) => el.textContent) : [],
+          firstShort: body('.ctx-explain-short'),
+          firstAnalogy: body('.ctx-explain-analogy .ctx-explain-body'),
+          firstRole: body('.ctx-explain-role .ctx-explain-body'),
+          firstDetail: body('.ctx-explain-detail .ctx-explain-body'),
+          firstMisconception: body('.ctx-explain-misconception .ctx-explain-body'),
+          firstExample: body('.ctx-explain-example .ctx-explain-body'),
+          simplify: first && first.querySelector('.ctx-explain-simplify') ? first.querySelector('.ctx-explain-simplify').textContent : '',
           foot: card ? card.querySelector('.ctx-explain-foot').textContent : ''
         });
       })()`
     ));
     check('点击浮标展开完整小卡片', card.exists === true && card.items === 2, JSON.stringify(card));
-    check('卡片包含术语、通俗解释和例子', card.terms.includes('潜变量') && card.terms.includes('干预效果') && card.firstDetail.length > 30 && /^例：/.test(card.firstExample), JSON.stringify(card));
-    check('卡片标注 AI 生成仅供参考', /仅供参考/.test(card.foot), card.foot);
+    check(
+      '卡片按外行顺序给出全称、一句话、类比、论文角色、拆解、误区和例子',
+      card.firstFull.includes('latent variable') &&
+        card.terms.includes('潜变量') &&
+        card.terms.includes('干预效果') &&
+        card.labels.includes('打个比方') &&
+        card.labels.includes('在这篇论文里') &&
+        card.labels.includes('拆开说') &&
+        card.labels.includes('容易误会') &&
+        card.labels.includes('一个例子') &&
+        card.firstAnalogy.length > 20 &&
+        card.firstRole.length > 20 &&
+        card.firstDetail.length > 100 &&
+        card.firstMisconception.length > 20 &&
+        card.firstExample.length > 20,
+      JSON.stringify(card)
+    );
+    check('卡片说明面向完全没学过该领域的人', /没学过|零基础|门外汉/.test(card.sub), card.sub);
+    check('卡片标注 AI 生成仅供参考', /仅供参考|仅辅助理解/.test(card.foot), card.foot);
+
+    // 2.1) 还是不懂：让模型换一种更简单的讲法
+    const simplifyButton = JSON.parse(await evalIn(
+      page,
+      `(() => {
+        const button = document.querySelector('.ctx-explain-simplify');
+        if (!button) return JSON.stringify({ exists: false });
+        button.click();
+        return JSON.stringify({ exists: true });
+      })()`
+    ));
+    await waitFor(page, `document.querySelectorAll('.ctx-explain-simpler').length > 0`, 5000);
+    await sleep(120);
+    const simplified = JSON.parse(await evalIn(
+      page,
+      `(() => {
+        const card = document.querySelector('.ctx-explain-card');
+        const box = card ? card.querySelector('.ctx-explain-simpler') : null;
+        return JSON.stringify({
+          exists: !!box,
+          label: box ? box.querySelector('.ctx-explain-simpler-label').textContent : '',
+          text: box ? box.textContent : '',
+          simplifyCalls: window.__EXPLAIN_STATS__.simplify,
+          buttonGone: box ? !box.closest('.ctx-explain-item').querySelector('.ctx-explain-simplify') : false
+        });
+      })()`
+    ));
+    check(
+      '点「再简单点」会请求一版更通俗的讲解',
+      simplifyButton.exists === true && simplified.exists === true && simplified.simplifyCalls === 1,
+      JSON.stringify(simplified)
+    );
+    check(
+      '更简单的讲解换了类比并展示在卡片里',
+      simplified.label === '换个更简单的说法' && simplified.text.includes('体重和食欲') && simplified.text.includes('出勤率'),
+      JSON.stringify(simplified)
+    );
+    check('换完说法后按钮收起', simplified.buttonGone === true, JSON.stringify({ buttonGone: simplified.buttonGone }));
 
     await evalIn(page, `document.querySelector('.ctx-explain-close').click(); "closed"`);
     await sleep(80);

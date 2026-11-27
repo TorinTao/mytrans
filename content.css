@@ -188,8 +188,9 @@ html.ctx-trans-hidden .ctx-trans {
   box-shadow: 0 12px 36px rgba(236, 72, 153, 0.16), 0 2px 6px rgba(43, 42, 51, 0.05);
   padding: 16px 18px 12px;
   font: 13px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
-  max-height: 64vh;
+  max-height: 74vh;
   overflow: auto;
+  overscroll-behavior: contain;
   animation: ctx-explain-in 0.16s ease-out;
 }
 @keyframes ctx-explain-in {
@@ -197,32 +198,48 @@ html.ctx-trans-hidden .ctx-trans {
   to { opacity: 1; transform: none; }
 }
 .ctx-explain-head {
+  position: sticky;
+  top: -16px;
+  z-index: 2;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  margin-bottom: 10px;
-  padding-bottom: 8px;
+  gap: 10px;
+  margin: -16px -18px 12px;
+  padding: 16px 18px 9px;
+  background: #fff;
   border-bottom: 1px solid #fbe3ef;
 }
+.ctx-explain-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
 .ctx-explain-title {
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.6px;
+  letter-spacing: 0.4px;
   color: #be185d;
 }
+.ctx-explain-sub {
+  font-size: 10.5px;
+  color: #b09aab;
+}
 .ctx-explain-close {
+  flex: none;
   border: 0;
   background: transparent;
   color: #b09aab;
-  font-size: 18px;
+  font-size: 20px;
   line-height: 1;
   padding: 0 4px;
   cursor: pointer;
 }
 .ctx-explain-close:hover { color: #db2777; }
 .ctx-explain-item + .ctx-explain-item {
-  margin-top: 12px;
-  padding-top: 12px;
+  margin-top: 16px;
+  padding-top: 16px;
   border-top: 1px dashed #fbe3ef;
 }
 .ctx-explain-term {
@@ -230,10 +247,9 @@ html.ctx-trans-hidden .ctx-trans {
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
-  margin-bottom: 4px;
 }
 .ctx-explain-term-text {
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 700;
   color: #2b2a33;
   overflow-wrap: anywhere;
@@ -246,35 +262,142 @@ html.ctx-trans-hidden .ctx-trans {
   border-radius: 999px;
   padding: 1px 7px;
 }
-.ctx-explain-short {
-  margin: 0 0 5px;
-  color: #db2777;
-  font-weight: 600;
-  font-size: 12px;
+.ctx-explain-full {
+  margin: 2px 0 0;
+  color: #a78a9c;
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
-.ctx-explain-detail {
+.ctx-explain-short {
+  margin: 9px 0 0;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: #fff5fa;
+  color: #9d174d;
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 1.65;
+}
+.ctx-explain-lead {
+  margin-top: 9px;
+}
+.ctx-explain-lead .ctx-explain-short {
+  margin-top: 3px;
+}
+.ctx-explain-section {
+  margin-top: 11px;
+}
+.ctx-explain-label {
+  margin-bottom: 3px;
+  color: #be185d;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+.ctx-explain-body {
   margin: 0;
   color: #46404a;
-  font-size: 12.5px;
-  line-height: 1.7;
+  font-size: 13px;
+  line-height: 1.8;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.ctx-explain-example {
-  margin: 6px 0 0;
-  padding-left: 8px;
+.ctx-explain-analogy .ctx-explain-body {
+  padding: 7px 9px;
   border-left: 2px solid #f9a8d4;
+  border-radius: 0 8px 8px 0;
+  background: #fff7fb;
+  color: #6b4157;
+}
+.ctx-explain-role .ctx-explain-body {
+  color: #5b4b57;
+}
+.ctx-explain-misconception .ctx-explain-body {
+  padding: 7px 9px;
+  border-left: 2px solid #fbbf24;
+  border-radius: 0 8px 8px 0;
+  background: #fffaf0;
+  color: #7a5a2e;
+}
+.ctx-explain-example .ctx-explain-body {
   color: #8b7f8c;
   font-size: 12px;
-  line-height: 1.6;
+}
+.ctx-explain-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.ctx-explain-simplify {
+  border: 1px solid #f3c6dd;
+  border-radius: 999px;
+  background: #fff;
+  color: #be185d;
+  padding: 3px 10px;
+  font: 600 11px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  cursor: pointer;
+}
+.ctx-explain-simplify:hover {
+  background: #fdf2f8;
+}
+.ctx-explain-simplify:focus-visible {
+  outline: 2px solid #ec4899;
+  outline-offset: 2px;
+}
+.ctx-explain-simplify:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.ctx-explain-simplify-state {
+  color: #b09aab;
+  font-size: 10.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ctx-explain-simpler {
+  margin-top: 12px;
+  padding: 10px 11px;
+  border: 1px dashed #f3c6dd;
+  border-radius: 11px;
+  background: #fffafc;
+}
+.ctx-explain-simpler-label {
+  margin-bottom: 7px;
+  color: #be185d;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+.ctx-explain-simpler-short {
+  margin-top: 0;
 }
 .ctx-explain-foot {
-  margin-top: 12px;
+  margin-top: 14px;
   padding-top: 8px;
   border-top: 1px solid #fbe3ef;
   text-align: right;
   color: #c3b3c1;
   font-size: 10px;
+}
+@media (max-width: 640px) {
+  .ctx-explain-card {
+    left: 8px !important;
+    right: 8px;
+    top: auto !important;
+    bottom: 8px;
+    width: auto !important;
+    max-height: 74vh;
+    padding: 14px 16px 10px;
+    border-radius: 18px;
+  }
+  .ctx-explain-head {
+    top: -14px;
+    margin: -14px -16px 12px;
+    padding: 14px 16px 9px;
+  }
 }
 
 /* ---------- 划词翻译 ---------- */

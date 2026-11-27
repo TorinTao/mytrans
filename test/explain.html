@@ -19,7 +19,7 @@
 
   <script>
     var params = new URLSearchParams(location.search);
-    window.__EXPLAIN_STATS__ = { translate: 0, explain: 0, concepts: 0 };
+    window.__EXPLAIN_STATS__ = { translate: 0, explain: 0, simplify: 0, concepts: 0 };
     var settings = {
       apiKey: 'explain-test-key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash',
       targetLang: '中文（简体）', contextEnabled: false, thinkingMode: 'off', enhancedSites: [],
@@ -46,6 +46,25 @@
         sendMessage: function (msg, cb) {
           if (!msg || msg.type !== 'chat') return;
           var user = msg.messages[msg.messages.length - 1].content;
+          if (msg.purpose === 'explainSimpler') {
+            window.__EXPLAIN_STATS__.simplify += 1;
+            var simple = JSON.parse(user);
+            var simpler = simple.term === '潜变量'
+              ? {
+                  short: '看不见，但能通过别的指标摸到',
+                  analogy: '就像用体重和食欲，猜一只猫有没有生病。',
+                  explanation: '先别管公式。想象你没法直接看到“学习动机”，但能看到作业、出勤、提问次数。潜变量就是那个你看不见的“动机”，它把这些可见表现串起来。模型先假设它存在，再用可见表现去估计它，最后看它对结果的影响。',
+                  example: '用出勤率、作业完成度反推学习动机。'
+                }
+              : {
+                  short: '做了这件事，结果会变多少',
+                  analogy: '像比较同一批人“吃药”和“没吃药”的差别。',
+                  explanation: '先想象有两种平行人生：一种做了干预，一种没做。干预效果就是这两种人生结果的差。现实里只能看到一种，所以才需要对照组或模型去补出另一种。',
+                  example: '同一批学生，一半补课一半不补，比较成绩变化。'
+                };
+            setTimeout(function () { cb({ ok: true, content: JSON.stringify(simpler) }); }, 8);
+            return;
+          }
           if (msg.purpose === 'explain') {
             window.__EXPLAIN_STATS__.explain += 1;
             var payload = JSON.parse(user);
@@ -57,17 +76,25 @@
                   id: block.id,
                   term: '潜变量',
                   kind: '术语',
-                  short: '看不见、但会影响结果的因素',
-                  explanation: '潜变量是没法直接测量、却会影响观测结果的变量。可以把它想成“看不见的原因”，研究者只能通过它能影响到的指标来间接推断它。',
-                  example: '比如“学习动机”无法直接测量，但可以通过作业完成度间接估计。'
+                  full: 'latent variable（潜在变量）',
+                  short: '测不到、却会影响结果的因素',
+                  analogy: '就像用体温判断感冒：感冒本身看不见，体温能测。',
+                  role: '作者用它表示那些没被记录、却会影响结果的因素；不控制它们，因果结论就可能算错。',
+                  explanation: '你可以把它理解成“看不见的原因”。它没法直接测量，但会通过几个能观察到的指标表现出来。研究者先假设它存在，再用这些指标反推它的影响；这样，即使关键因素没被记录，也能把因果效应估得更准。注意：它不是随便猜的变量，必须有可观测指标和理论依据支撑。',
+                  misconception: '潜变量不是“数据里缺失的那一列”，也不是研究者凭空编的因素；它必须能解释观测到的指标。',
+                  example: '“学习动机”测不到，但可以用作业完成度、出勤率间接估计。'
                 });
                 concepts.push({
                   id: block.id,
                   term: '干预效果',
                   kind: '概念',
-                  short: '某个动作带来的变化',
-                  explanation: '干预效果指的是主动改变一个因素之后，结果发生的变化。因果推断想回答的就是“如果做了这件事，结果会怎样”。',
-                  example: '比如给一半学生补课，比较两组的成绩差异。'
+                  full: 'treatment effect（处理效应）',
+                  short: '主动改变一个因素后，结果变了多少',
+                  analogy: '就像给一半学生补课，再看两组成绩差多少。',
+                  role: '作者要回答“如果做这件事，结果会怎样”，所以需要把干预带来的变化从其他影响里分离出来。',
+                  explanation: '它比较的是同一群对象在“做了干预”和“没做干预”两种情况下结果之差。现实中只能看到一种，所以因果推断要用对照、匹配或建模去估计另一个反事实结果。它和普通相关性不同：相关只说明一起变，干预效果要求“改变原因后结果真的会变”。',
+                  misconception: '干预效果不是“做过干预的人的平均成绩”，而是与“这些人如果不做干预会怎样”相比的差。',
+                  example: '给一半学生补课，另一半不补，比较两组成绩变化；差值才是干预效果。'
                 });
                 window.__EXPLAIN_STATS__.concepts += 2;
               }

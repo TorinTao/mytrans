@@ -1,5 +1,8 @@
 /* Conservative PDF layout analysis. Unknown regions stay as original pixels. */
 export const intersects = (a, b, pad = 0) => a.x < b.x + b.w + pad && a.x + a.w + pad > b.x && a.y < b.y + b.h + pad && a.y + a.h + pad > b.y;
+const captionPattern = /^(?:Figure|Fig\.?|Table|Algorithm|Listing)\s+[A-Z]?\d+[:.]/i;
+const referencePattern = /^(?:\d{1,2}\.?\s+)?(?:References?|Bibliography|Works Cited|Literature Cited|Reference List)\s*:?$/i;
+const isCaption = value => captionPattern.test(String(value || '').trim());
 const union = (a, b) => ({ x: Math.min(a.x,b.x), y: Math.min(a.y,b.y), w: Math.max(a.x+a.w,b.x+b.w)-Math.min(a.x,b.x), h: Math.max(a.y+a.h,b.y+b.h)-Math.min(a.y,b.y) });
 export function mergeRegions(regions, pad = 3) {
   const out = [];
@@ -74,12 +77,12 @@ export function analyzeLayout(content, viewport, graphics, fontName = () => '', 
   for(const i of items.filter(i=>!i.rotated && i.y>viewport.height*.3 && i.y<viewport.height*.85)) {
     const size=Math.round(i.h*2)/2;sizes.set(size,(sizes.get(size)||0)+i.text.length);
   }
-  const bodySize=[...sizes].sort((a,b)=>b[1]-a[1])[0]?.[0] || 10;
+  let bodySize=[...sizes].sort((a,b)=>b[1]-a[1])[0]?.[0] || 10;
   // A rotated arXiv stamp is a margin annotation, not a horizontal text box.
   const horizontal=items.filter(i=>!i.rotated);
   const rows=[];
   for(const item of horizontal.sort((a,b)=>a.baseline-b.baseline || a.x-b.x)) {
-    let row=rows.findLast(r=>Math.abs(r.baseline-item.baseline)<Math.min(item.h*.28,3));
+    let row=rows.findLast(r=>Math.abs(r.baseline-item.baseline)<Math.min(Math.max(item.h*.28,3.5),4.5));
     if (!row) { row={baseline:item.baseline,items:[]};rows.push(row); }
     row.items.push(item);
   }
@@ -88,7 +91,7 @@ export function analyzeLayout(content, viewport, graphics, fontName = () => '', 
     let line=null, chunks=[];
     for (const item of row.items.sort((a,b)=>a.x-b.x)) {
       const gap = line ? item.x-line.x-line.w : 0;
-      const crossesGutter = line && line.x < viewport.width*.48 && item.x >= viewport.width*.48 && gap > 8;
+      const crossesGutter = line && !isCaption(line.text) && line.x < viewport.width*.48 && item.x >= viewport.width*.48 && gap > 8;
       if (!line || crossesGutter || gap>Math.max(14,item.h*1.5)) {
         line={...item,parts:[item]};chunks.push(line);
       } else {
@@ -98,9 +101,48 @@ export function analyzeLayout(content, viewport, graphics, fontName = () => '', 
         Object.assign(line,box);line.parts.push(item);
       }
     }
-    // Multiple cells on the same baseline are not prose columns.
-    if (chunks.length>=3) tableRows.push(chunks.reduce(union));
+    // Multiple cells on the same baseline are not prose columns. Split at the
+    // gutter first: a left-column table often shares its baselines with the
+    // right column's prose, and unioning both would crop that whole prose line.
+    const runs=[];let run=[];
+    for(const chunk of chunks) {
+      const previous=run.at(-1);
+      if(previous && chunk.x>=viewport.width*.48 && previous.x<viewport.width*.48 && chunk.x-(previous.x+previous.w)>8) {runs.push(run);run=[];}
+      run.push(chunk);
+    }
+    runs.push(run);
+    if(chunks.length>=2) {
+      const row=runs.map(cells=>{
+        const lone=cells.at(-1);
+        const words=(lone.text.match(/[A-Za-zÀ-ÖØ-öø-ÿ]{2,}/g)||[]).length;
+        return {cells,proseLike:cells.length===1 && words>=4 && lone.w>viewport.width*.18,
+          sentenceLike:cells.length===1 && words>=1 && /[.!?]$/.test(lone.text.trim())};
+      });
+      const hasProse=row.some(cells=>cells.proseLike);
+      for(const cells of row) {
+        if(cells.cells.length>=2) tableRows.push(cells.cells.reduce(union));
+        // A short sentence on the other side of a prose line is a wrapped
+        // paragraph ending, not a table cell (e.g. "medical baselines.").
+        else if(!(hasProse && cells.sentenceLike) && !cells.proseLike) tableRows.push(cells.cells.reduce(union));
+      }
+    }
     lines.push(...chunks);
+  }
+  // On a page that is mostly bibliography, the small citation font would become
+  // the "body" size and every real paragraph would look like a heading. Estimate
+  // body size from text above a References/Bibliography heading instead.
+  const rawReferenceHead=lines.filter(l=>referencePattern.test(l.text.trim())).sort((a,b)=>a.y-b.y)[0];
+  if(rawReferenceHead) {
+    const bodySizes=new Map(),gutter=viewport.width*.48;
+    const multiColumn=lines.filter(l=>l.x>=gutter).length>5 && lines.filter(l=>l.x<gutter).length>5;
+    const headingLeft=rawReferenceHead.x<gutter;
+    for(const line of lines) {
+      const right=line.x>=gutter;
+      const isReference=multiColumn ? (headingLeft ? right || (line.x<gutter && line.y>=rawReferenceHead.y-1) : right && line.y>=rawReferenceHead.y-1) : line.y>=rawReferenceHead.y-1;
+      if(isReference || line.y<viewport.height*.3 || line.y>viewport.height*.85) continue;
+      for(const part of line.parts) {const size=Math.round(part.h*2)/2;bodySizes.set(size,(bodySizes.get(size)||0)+part.text.length);}
+    }
+    bodySize=[...bodySizes].sort((a,b)=>b[1]-a[1])[0]?.[0] || bodySize;
   }
   const abstract=lines.find(l=>/^abstract[.:]?$/i.test(l.text.trim()));
   const firstPage=options.pageNumber===1 || (options.pageNumber===undefined && !!abstract);
@@ -113,19 +155,60 @@ export function analyzeLayout(content, viewport, graphics, fontName = () => '', 
   const tinyMarker=line=>/^[*∗†‡]$|^\d{1,2}$/.test(line.text.trim()) && line.h<bodySize*.8;
   const inlineMarker=line=>tinyMarker(line) && lines.some(other=>other!==line && other.h>=bodySize*.8 && other.y<=line.y+line.h && other.y+other.h>=line.y-1 && line.x>=other.x-1 && line.x<=other.x+other.w+4);
   const textHeight=line=>{const heights=line.parts.map(p=>p.h).sort((a,b)=>a-b);return heights[Math.floor((heights.length-1)/2)]||line.h;};
+  // A centered folio is page furniture, not a narrow left-column figure.
+  const footerNumber=line=>/^\d{1,5}$/.test(line.text.trim()) && line.y>viewport.height*.9 && line.w<55 && line.h<16 && Math.abs(line.x+line.w/2-viewport.width/2)<30;
+  // Conference copyright pages are page furniture, not prose between paragraphs.
+  const publicationFooter=line=>line.y>viewport.height*.85 && (/(?:Findings|Proceedings) of the (?:Annual Meeting of the )?Association for Computational Linguistics/i.test(line.text) || /©\s*\d{4}\s+Association for Computational Linguistics/i.test(line.text));
   for(const line of lines) {
     line.textHeight=textHeight(line);
     const numbered=line.text.match(/^(\d{1,2}(?:\.\d{1,2})?)\.?\s+[A-Z]/);
     const sectionLike=numbered && Number(numbered[1].split('.')[0])<=20 && line.text.split(/\s+/).length<13;
-    const caption=/^(?:Figure|Table|Algorithm|Listing)\s+\d+[:.]/i.test(line.text.trim());
-    const shortHeading=line.textHeight>bodySize*1.1 && line.text.split(/\s+/).length<15 && !caption && !/[.,;:]$/.test(line.text.trim());
-    line.role=titles.includes(line)?'title':/^abstract[.:]?$/i.test(line.text.trim()) || sectionLike || shortHeading?'heading':'paragraph';
+    const referenceHeading=referencePattern.test(line.text.trim());
+    const caption=isCaption(line.text);
+    const standalone=!lines.some(other=>other!==line && Math.abs(other.baseline-line.baseline)<Math.min(Math.max(line.h*.28,3.5),4.5));
+    const boldHeading=standalone && line.parts.filter(p=>/[A-Za-z]/.test(p.text)).every(p=>/Medi|Bold|Black|Semibold/i.test(p.font));
+    const shortHeading=(line.textHeight>bodySize*1.05 || boldHeading) && line.text.split(/\s+/).length<15 && !caption && !/[.,;:]$/.test(line.text.trim());
+    line.role=titles.includes(line)?'title':(/^abstract[.:]?$/i.test(line.text.trim()) || referenceHeading || sectionLike || shortHeading)?'heading':'paragraph';
+    const sectionNumber=line.text.match(/^(\d{1,2}(?:\.\d{1,2}){0,2})\.?\s+/);
+    line.headingLevel=line.role==='heading' ? Math.min(3,sectionNumber?sectionNumber[1].split('.').length:1) : 0;
+    line.referenceHeading=referenceHeading;
+    line.caption=caption;
     line.inlineMarker=inlineMarker(line);
-    line.supplement=(firstPage && abstract && line.y<abstract.y && line.role!=='title') || (line.y>=footnoteTop && footnoteColumn(line)) || line.y<20 || /@\S+\./.test(line.text) || line.inlineMarker;
+    line.supplement=(firstPage && abstract && line.y<abstract.y && line.role!=='title') || (line.y>=footnoteTop && footnoteColumn(line)) || line.y<20 || /@\S+\./.test(line.text) || line.inlineMarker || footerNumber(line) || publicationFooter(line);
   }
-  const readingLines=lines.filter(l=>!l.supplement);
+  // Caption continuation lines start with ordinary prose, not "Figure N:".
+  for(const line of lines) {
+    if(line.caption || line.role!=='paragraph') continue;
+    const above=lines.filter(o=>o!==line && o.caption && o.y<line.y && line.y-(o.y+o.h)<Math.min(9,line.h*.45) && Math.abs(o.x-line.x)<18).sort((a,b)=>b.y-a.y)[0];
+    if(above) line.caption=true;
+  }
+  // A section heading may wrap onto a short second line; keep that fragment
+  // as heading text instead of turning it into an untranslated figure crop.
+  for(const line of lines) {
+    if(line.role!=='paragraph' || line.caption) continue;
+    const above=lines.filter(o=>o!==line && o.role==='heading' && o.y<line.y && line.y-(o.y+o.h)<Math.min(6,line.h*.55) && Math.abs(o.x-line.x)<40).sort((a,b)=>b.y-a.y)[0];
+    if(above && line.text.split(/\s+/).length<=3 && /^[A-Z][A-Za-z-]*$/.test(line.text.trim())) {
+      line.role='heading';
+      line.headingLevel=above.headingLevel||1;
+      line.textHeight=Math.max(line.textHeight,above.textHeight);
+    }
+  }
+  const referenceHead=lines.filter(l=>l.referenceHeading).sort((a,b)=>a.y-b.y)[0];
+  if(referenceHead) {
+    const gutter=viewport.width*.48;
+    const multiColumn=lines.filter(l=>l.x>=gutter).length>5 && lines.filter(l=>l.x<gutter).length>5;
+    const headingLeft=referenceHead.x<gutter;
+    for(const line of lines) {
+      const right=line.x>=gutter;
+      // In a two-column paper the bibliography can begin at the bottom of one
+      // column and continue from the top of the next column, so use reading
+      // order rather than a simple y comparison.
+      line.reference=multiColumn ? (headingLeft ? right || (line.x<gutter && line.y>=referenceHead.y-1) : right && line.y>=referenceHead.y-1) : line.y>=referenceHead.y-1;
+    }
+  }
+  const readingLines=lines.filter(l=>!l.supplement && !l.reference);
   const protectedBoxes=graphics.filter(g=>g.kind!=='rule');
-  protectedBoxes.push(...tableRows.filter(r=>readingLines.some(l=>intersects(l,r))));
+  protectedBoxes.push(...tableRows.filter(r=>readingLines.some(l=>!l.caption && l.role!=='heading' && intersects(l,r))));
   // Horizontal rules alone are separators. Only rules enclosing data rows form a table.
   for(const top of rules) {
     const bottom=rules.filter(r=>r!==top && r.y>top.y+5 && r.y-top.y<160 && Math.abs(r.x-top.x)<12 && Math.abs(r.w-top.w)<30).sort((a,b)=>b.y-a.y)[0];
@@ -144,7 +227,7 @@ export function analyzeLayout(content, viewport, graphics, fontName = () => '', 
     // Include adjacent subscripts, scalar values and variable names in the same crop.
     for(let pass=0;pass<2;pass++) for(let i=0;i<flags.length;i++) {
       const part=line.parts[i];
-      if((/^[\dA-Za-z.,()+−*/-]{1,4}$/.test(part.text.trim()) || /^[A-Za-z]+\($/.test(part.text.trim()) || part.h<line.h*.8) && (flags[i-1]||flags[i+1])) flags[i]=true;
+      if((/^[\d.,()+−*/-]{1,4}$/.test(part.text.trim()) || /^[A-Za-z]{1,4}\($/.test(part.text.trim()) || part.h<line.textHeight*.8) && (flags[i-1]||flags[i+1])) flags[i]=true;
     }
     if(!flags.some(Boolean) || line.parts.some((i,n)=>flags[n] && i.text.length>30)) continue;
     let text='';
@@ -183,39 +266,95 @@ export function analyzeLayout(content, viewport, graphics, fontName = () => '', 
     // characters, so a pure letter ratio undercounts otherwise ordinary prose.
     const citationDense=words.length>=4 && words.join('').length>=8;
     const letterRatio=words.join('').length / Math.max(1,proseText.length);
-    return (citationEnding || hyphenated || ((words.length>=2 || continuation) && (letterRatio>.5 || citationDense || followsProse))) && line.w>20;
+    return (citationEnding || hyphenated || ((words.length>=2 || continuation || followsProse) && (letterRatio>.5 || citationDense || followsProse))) && line.w>20;
   };
-  for(const line of readingLines) if (!isProse(line)) protectedBoxes.push({x:line.x-1,y:line.y-1,w:line.w+2,h:line.h+2});
+  for(const line of readingLines) if (!line.caption && !isProse(line)) protectedBoxes.push({x:line.x-1,y:line.y-1,w:line.w+2,h:line.h+2});
   let protectedRegions=mergeRegions(protectedBoxes,3);
   // Absorb whole intersecting lines. Never translate half a formula or a diagram label.
+  // Captions are the exception: a figure's padding often overlaps its first caption line.
+  // A prose line that only grazes a neighboring formula's bounding box must stay prose;
+  // otherwise one 0.3pt overlap swallows the rest of a column into an image crop.
+  const coveredBy=(line,box)=>{
+    const w=Math.min(line.x+line.w,box.x+box.w)-Math.max(line.x,box.x);
+    const h=Math.min(line.y+line.h,box.y+box.h)-Math.max(line.y,box.y);
+    if(!(w>0 && h>0)) return false;
+    // A real figure/table label lies inside the crop. A formula's padded box can
+    // graze a body line by a fraction of a point; only a visible overlap counts.
+    return (w*h)/Math.max(1,line.w*line.h)>.3 || (w>line.w*.6 && h>1.5);
+  };
   for (let pass=0;pass<2;pass++) {
-    for(const line of readingLines) if(protectedRegions.some(b=>intersects(b,line))) protectedRegions.push({...line});
+    for(const line of readingLines) if(!line.caption && protectedRegions.some(b=>intersects(b,line) && coveredBy(line,b))) protectedRegions.push({...line});
     protectedRegions=mergeRegions(protectedRegions,2);
   }
-  const prose=readingLines.filter(l=>isProse(l) && !protectedRegions.some(b=>intersects(b,l)));
+  const mostlyProtected=line=>protectedRegions.some(b=>intersects(b,line) && coveredBy(line,b));
+  const prose=readingLines.filter(l=>isProse(l) && (l.caption || !mostlyProtected(l)));
   const twoColumns=prose.filter(l=>l.x>viewport.width*.48).length>5 && prose.filter(l=>l.x<viewport.width*.3 && l.x+l.w<viewport.width*.56).length>5;
   const ordered=prose.sort((a,b)=> (twoColumns ? Number(a.x>viewport.width*.48)-Number(b.x>viewport.width*.48):0) || a.y-b.y || a.x-b.x);
   const paragraphs=[];
   for(const line of ordered) {
     const prev=paragraphs.at(-1);
+    const prevX=prev ? (prev.lastX ?? prev.x) : 0;
     // Normal leading joins wrapped lines; the larger gap between paragraphs
     // must stay visible in the translation, even at small academic font sizes.
-    const joinsPrevious=prev && line.y-(prev.y+prev.h)<Math.min(9,line.h*.45);
-    if(prev && joinsPrevious && prev.role===line.role && line.role!=='heading' && (line.role==='title' || Math.abs(prev.x-line.x)<18) && line.y>=prev.y && prev.text.length<2400 && !protectedRegions.some(b=>intersects(b,union(prev,line)))) {
+    // A paragraph split by the column break can resume at the top of the
+    // next column. Join it when the break also splits a hyphenated word.
+    const hyphenAcrossColumns=prev && prev.role==='paragraph' && line.role==='paragraph' && /[a-z]-$/.test(prev.text.trim()) && /^[a-z]/.test(line.text.trim()) && prev.y>viewport.height*.7 && line.y<viewport.height*.5 && Math.abs(prevX-line.x)>viewport.width*.2;
+    // A paragraph can also continue at the top of the next column without a
+    // hyphen ("...poses a" / "dual requirement..."). Join only when the left
+    // side does not end a sentence, so separate paragraphs keep their break.
+    const columnContinuation=prev && prev.role==='paragraph' && line.role==='paragraph' && !/[.!?]$/.test(prev.text.trim()) && /^[a-z]/.test(line.text.trim()) && prev.y>viewport.height*.7 && line.y<viewport.height*.5 && Math.abs(prevX-line.x)>viewport.width*.2;
+    const joinsPrevious=(prev && line.y-(prev.y+prev.h)<Math.min(9,line.h*.45)) || hyphenAcrossColumns || columnContinuation;
+    const headingContinuation=prev && prev.role==='heading' && line.role==='heading' && /^\d/.test(prev.text.trim()) && !/^\d/.test(line.text.trim()) && line.text.split(/\s+/).length<=4 && line.y-(prev.y+prev.h)<12 && Math.abs(prevX-line.x)<40;
+    const joinBox=prev ? union(prev,line) : line;
+    // A tiny formula/subscript crop between two wrapped lines must not split
+    // the sentence; its pixels stay as an inline original next to the text.
+    const blocked=protectedRegions.some(b=>intersects(b,joinBox) && !(b.w<20 && b.h<20));
+    if(headingContinuation) {
+      prev.text+=' '+line.text;prev.lastX=line.x;Object.assign(prev,union(prev,line));prev.maths.push(...line.maths);
+    } else if(prev && joinsPrevious && prev.role===line.role && line.role!=='heading' && (!!prev.caption===!!line.caption) && (line.role==='title' || Math.abs(prevX-line.x)<18 || hyphenAcrossColumns || columnContinuation) && (hyphenAcrossColumns || columnContinuation || line.y>=prev.y) && prev.text.length<2400 && (line.caption || !blocked)) {
       const hyphen=prev.text.endsWith('-');
       const compound=hyphen && ((prev.text.match(/[A-Za-z]+(?:-[A-Za-z]+)+-$/)||[''])[0].match(/-/g)||[]).length>1;
       prev.text=(hyphen && !compound?prev.text.slice(0,-1):prev.text)+(hyphen?'':' ')+line.text;
-      Object.assign(prev,union(prev,line));prev.maths.push(...line.maths);
-    } else paragraphs.push({kind:'text',role:line.role,x:line.x,y:line.y,w:line.w,h:line.h,text:line.text,maths:[...line.maths]});
+      prev.lastX=line.x;Object.assign(prev,union(prev,line));prev.maths.push(...line.maths);
+    } else paragraphs.push({kind:'text',role:line.role,headingLevel:line.headingLevel,caption:line.caption,x:line.x,y:line.y,w:line.w,h:line.h,lastX:line.x,orderX:line.x,orderY:line.y,text:line.text,maths:[...line.maths]});
   }
-  const blocks=[...paragraphs,...protectedRegions.map(b=>({kind:'original',x:Math.max(0,b.x),y:Math.max(0,b.y),w:Math.min(viewport.width-b.x,b.w),h:Math.min(viewport.height-b.y,b.h)}))];
+  const blocks=[...paragraphs,...protectedRegions.map(b=>({kind:'original',x:Math.max(0,b.x),y:Math.max(0,b.y),w:Math.min(viewport.width-b.x,b.w),h:Math.min(viewport.height-b.y,b.h),formula:b.h>8&&b.h<viewport.height*.22&&b.w<viewport.width*.48}))];
+  // A figure's graphic box can include the first caption line. Keep the crop
+  // above the caption once that line is translated as text.
+  const captionBlocks=blocks.filter(b=>b.kind==='text' && isCaption(b.text));
+  for(const block of blocks) if(block.kind==='original') for(const caption of captionBlocks) {
+    if(block.x < caption.x+caption.w && block.x+block.w > caption.x && block.y < caption.y && block.y+block.h > caption.y+2) {
+      block.h=Math.max(1,caption.y-block.y-2);
+    }
+  }
   // Full-width figures divide reading into bands, each with left then right column.
-  const barriers=blocks.filter(b=>twoColumns && b.w>viewport.width*.65 && b.h>18).sort((a,b)=>a.y-b.y);
+  // Full-width captions are barriers even when they are only one line high.
+  const barriers=blocks.filter(b=>twoColumns && ((b.kind==='original' && b.w>viewport.width*.65 && b.h>18) || (isCaption(b.text) && b.x<viewport.width*.48 && b.x+b.w>viewport.width*.52))).sort((a,b)=>a.y-b.y);
   const band=b=>barriers.filter(r=>r!==b && r.y+r.h<=b.y+2).length*2+(barriers.includes(b)?1:0);
-  blocks.sort((a,b)=>band(a)-band(b) || (twoColumns?Number(a.x>viewport.width*.48)-Number(b.x>viewport.width*.48):0) || a.y-b.y || a.x-b.x);
+  blocks.sort((a,b)=>band(a)-band(b) || (twoColumns?Number((a.orderX??a.x)>viewport.width*.48)-Number((b.orderX??b.x)>viewport.width*.48):0) || (a.orderY??a.y)-(b.orderY??b.y) || a.x-b.x);
   blocks.forEach((b,i)=>b.id='b'+i);
+  for(const block of blocks) {
+    if(block.kind!=='original' || !block.formula) continue;
+    const inside=horizontal.filter(i=>i.x>=block.x-1 && i.x+i.w<=block.x+block.w+1 && i.baseline>=block.y+1 && i.baseline+i.h<=block.y+block.h-1)
+      .sort((a,b)=>a.baseline-b.baseline || a.x-b.x).slice(0,180);
+    const rows=[];
+    for(const item of inside) {
+      let row=rows.at(-1);
+      if(!row || Math.abs(row.baseline-item.baseline)>Math.min(4,item.h*.4)) {row={baseline:item.baseline,items:[]};rows.push(row);}
+      row.items.push(item);
+    }
+    block.formulaItems=inside.map(item=>({x:+(item.x-block.x).toFixed(1),y:+(item.baseline-block.y).toFixed(1),h:+item.h.toFixed(1),t:item.text}));
+    block.formulaText=rows.map(row=>{
+      let text='',last=null;
+      for(const item of row.items) {
+        if(last && item.x-(last.x+last.w)>item.h*.08) text+=' ';
+        text+=item.text;last=item;
+      }
+      return text;
+    }).join('\n');
+  }
   const supplements=mergeRegions(lines.filter(l=>l.supplement && !l.inlineMarker).map(l=>({x:l.x,y:l.y,w:l.w,h:l.h})),10);
-  return {blocks,text:paragraphs.map(p=>p.text).join('\n\n'),twoColumns,supplements};
+  return {blocks,text:paragraphs.map(p=>p.text).join('\n\n'),twoColumns,supplements,references:!!referenceHead};
 }
 
 export function parseObject(raw) {

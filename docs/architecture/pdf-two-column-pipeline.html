@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>双栏论文 PDF 处理架构</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    width: 1600px; min-height: 1120px;
+    background: #F4F3EF;
+    color: #18212B;
+    font-family: "Inter", "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    padding: 54px 64px 46px;
+  }
+  code, .mono { font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospace; }
+  .eyebrow {
+    display: flex; align-items: center; gap: 10px;
+    color: #BE185D; font-size: 13px; font-weight: 700;
+    letter-spacing: .13em; text-transform: uppercase;
+  }
+  .eyebrow .dot { width: 7px; height: 7px; border-radius: 50%; background: #BE185D; }
+  h1 { margin: 13px 0 8px; font-size: 42px; line-height: 1.15; letter-spacing: -.025em; font-weight: 760; }
+  .lede { margin: 0; max-width: 1040px; color: #55606D; font-size: 17px; line-height: 1.65; }
+  .lede strong { color: #18212B; font-weight: 650; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+  .meta span {
+    border: 1px solid #DAD6CE; border-radius: 999px; background: #FBFAF7;
+    padding: 5px 11px; color: #5D6673; font-size: 11.5px;
+  }
+  .meta .code-chip { font-family: "Cascadia Code", Consolas, monospace; color: #3D4652; }
+
+  .flow {
+    display: grid;
+    grid-template-columns: 1fr 38px 1.47fr 38px 1.12fr;
+    align-items: stretch;
+    gap: 0;
+    margin-top: 32px;
+  }
+  .card {
+    position: relative;
+    background: #FFFFFF;
+    border: 1px solid #DDD9D1;
+    border-radius: 18px;
+    padding: 22px 22px 20px;
+    box-shadow: 0 2px 0 rgba(24,33,43,.025), 0 12px 30px rgba(24,33,43,.045);
+    min-height: 600px;
+    display: flex; flex-direction: column;
+  }
+  .card.extract { border-top: 4px solid #2563EB; }
+  .card.layout { border-top: 4px solid #BE185D; }
+  .card.output { border-top: 4px solid #0F766E; }
+  .card-head { display: flex; gap: 12px; align-items: flex-start; }
+  .num {
+    flex: 0 0 auto; width: 34px; height: 34px; border-radius: 10px;
+    display: grid; place-items: center;
+    font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 13px; font-weight: 700;
+  }
+  .num.blue { background: #EFF6FF; color: #1D4ED8; }
+  .num.pink { background: #FCE7F3; color: #BE185D; }
+  .num.teal { background: #ECFDF5; color: #0F766E; }
+  h2 { margin: 1px 0 3px; font-size: 19px; letter-spacing: -.01em; line-height: 1.3; }
+  .sub { margin: 0; color: #77808C; font-size: 12px; line-height: 1.5; }
+  .api-list { list-style: none; margin: 20px 0 0; padding: 0; display: grid; gap: 10px; }
+  .api-list li {
+    border: 1px solid #E7E3DB; border-radius: 11px; background: #FCFBF9;
+    padding: 10px 12px; display: grid; gap: 4px;
+  }
+  .api-list code { color: #1D4ED8; font-size: 12px; font-weight: 600; }
+  .api-list span { color: #5C6673; font-size: 11.5px; line-height: 1.45; }
+  .arrow {
+    display: grid; place-items: center; height: 100%;
+    color: #A8A29A; font-size: 22px;
+  }
+  .output-pill {
+    margin-top: auto; border-radius: 11px; padding: 10px 12px;
+    background: #F7F7FB; border: 1px dashed #C9C5BD;
+    color: #4D5662; font-size: 11.5px; line-height: 1.5;
+  }
+  .output-pill b { color: #18212B; font-weight: 650; }
+  .aside-note {
+    margin-top: 14px; border-left: 3px solid #BFDBFE; background: #F8FAFF;
+    border-radius: 0 8px 8px 0; padding: 9px 10px; color: #475569;
+    font-size: 10.8px; line-height: 1.55;
+  }
+  .aside-note b { display: block; color: #1E3A8A; font-size: 11.3px; margin-bottom: 2px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 10px; }
+  .chips span { border-radius: 999px; background: #EFF6FF; color: #1D4ED8; padding: 3px 7px; font-size: 9.5px; }
+
+  .steps { list-style: none; padding: 0; margin: 20px 0 0; display: grid; gap: 8px; }
+  .steps li {
+    display: grid; grid-template-columns: 20px 1fr; gap: 8px; align-items: start;
+    color: #47515E; font-size: 11.7px; line-height: 1.48;
+  }
+  .steps .n {
+    width: 20px; height: 20px; border-radius: 50%; background: #FCE7F3; color: #BE185D;
+    display: grid; place-items: center; font: 700 10.5px/1 "Cascadia Code", Consolas, monospace;
+    margin-top: 1px;
+  }
+  .steps b { color: #18212B; font-weight: 650; }
+  .steps code { color: #BE185D; font-size: 10.8px; }
+  .layout-body { display: grid; grid-template-columns: 1.18fr .82fr; gap: 16px; flex: 1; }
+  .page-wrap { display: flex; flex-direction: column; justify-content: center; }
+  .page-label { display: flex; justify-content: space-between; align-items: center; margin-bottom: 7px; color: #7B8490; font-size: 9.5px; letter-spacing: .08em; text-transform: uppercase; }
+  .page-label b { color: #BE185D; font-weight: 650; letter-spacing: 0; text-transform: none; }
+  .page {
+    position: relative; width: 100%; aspect-ratio: 0.72;
+    border: 1px solid #D7D2C9; border-radius: 6px; background: #FFFDF9;
+    padding: 13px 11px; box-shadow: 0 6px 16px rgba(24,33,43,.06);
+    display: flex; flex-direction: column; gap: 7px;
+  }
+  .page-title { height: 21px; border-radius: 3px; background: #E8E3DA; display: flex; align-items: center; justify-content: center; color: #777F8A; font-size: 7px; letter-spacing: .03em; }
+  .page-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; flex: 1; }
+  .page-col { display: flex; flex-direction: column; gap: 5px; }
+  .page-line { height: 4px; border-radius: 2px; background: #DDD8CF; }
+  .page-line.short { width: 67%; }
+  .page .block-box {
+    border-radius: 4px; border: 1px solid #F3C6DC; background: #FCE7F3;
+    color: #9D174D; font-size: 6.3px; line-height: 1.3; padding: 3px 4px;
+  }
+  .page .block-box.right { border-color: #BFDBFE; background: #EFF6FF; color: #1D4ED8; }
+  .page .barrier {
+    border-radius: 4px; border: 1px dashed #C99A5E; background: #FFFBEB;
+    color: #92400E; font-size: 6.4px; line-height: 1.3; padding: 6px 4px; text-align: center;
+  }
+  .page .order-tag {
+    position: absolute; right: -7px; top: -7px;
+    background: #18212B; color: #fff; border-radius: 999px;
+    font: 700 8px/1 "Cascadia Code", Consolas, monospace; padding: 4px 6px;
+  }
+  .order-note {
+    margin-top: 10px; border-radius: 8px; background: #FDF2F8; border: 1px solid #F8D4E4;
+    padding: 8px 9px; color: #831843; font-size: 9.5px; line-height: 1.55;
+  }
+  .order-note code { font-size: 9px; }
+  .order-note.variant { margin-top: 6px; background: #F8FAFF; border-color: #BFDBFE; color: #1E3A8A; }
+  .order-note.variant b { color: #1E3A8A; }
+
+  .translate-list { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 8px; }
+  .translate-list li { display: flex; gap: 8px; align-items: flex-start; color: #4D5764; font-size: 11.3px; line-height: 1.45; }
+  .translate-list .tick { flex: 0 0 auto; width: 15px; height: 15px; border-radius: 50%; background: #CCFBF1; color: #0F766E; display: grid; place-items: center; font-size: 9px; font-weight: 700; margin-top: 1px; }
+  .translate-list code { color: #0F766E; font-size: 10.6px; }
+  .example {
+    margin-top: 13px; border: 1px solid #E4E0D7; border-radius: 10px;
+    background: #FBFAF7; padding: 9px 10px; color: #525C68; font-size: 10.2px; line-height: 1.55;
+  }
+  .example-label { color: #8A929D; font-size: 8.5px; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 4px; }
+  .example b { color: #0F766E; font-weight: 650; }
+  .example .seq { color: #9AA2AD; padding: 0 3px; }
+  .split-preview {
+    margin-top: auto; border: 1px solid #E4E0D7; border-radius: 12px; background: #FAF9F6; padding: 9px;
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+  }
+  .pane { background: #fff; border: 1px solid #E7E2D9; border-radius: 7px; padding: 8px; min-height: 92px; }
+  .pane-label { color: #8A929D; font-size: 8px; margin-bottom: 5px; display: flex; justify-content: space-between; }
+  .pane-label b { color: #0F766E; font-weight: 650; }
+  .pane .tiny-line { height: 3px; border-radius: 2px; background: #E5E0D7; margin-top: 4px; }
+  .pane .tiny-line.dark { background: #C8C2B8; }
+  .pane .tiny-line.short { width: 62%; }
+  .pane.translated .tiny-line { background: #BFE8E1; }
+  .pane.translated .tiny-line.dark { background: #5FB9AB; }
+  .pane.translated .tiny-line.short { width: 74%; }
+
+  .bottom { display: grid; grid-template-columns: 1.5fr 1fr; gap: 16px; margin-top: 18px; }
+  .rulebox { border-radius: 13px; background: #18212B; color: #E8E5DF; padding: 14px 17px; display: flex; gap: 16px; align-items: center; }
+  .rulebox .label { flex: 0 0 auto; color: #F9A8D4; font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+  .rulebox .formula { font-size: 12px; line-height: 1.5; }
+  .rulebox code { color: #FBCFE8; font-size: 11px; }
+  .warnbox { border-radius: 13px; background: #FFFBEB; border: 1px solid #F0D8A8; color: #7C4A03; padding: 14px 16px; font-size: 11.2px; line-height: 1.5; display: flex; gap: 10px; }
+  .warnbox b { color: #92400E; }
+  .warnbox .icon { flex: 0 0 auto; width: 17px; height: 17px; border-radius: 50%; background: #FDE68A; color: #92400E; display: grid; place-items: center; font-size: 10px; font-weight: 800; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="eyebrow"><span class="dot"></span>PDF pipeline · two-column papers</div>
+    <h1>双栏论文现在怎么读、怎么翻</h1>
+    <p class="lede">不是把双栏裁成两张图分别翻译。先用 PDF 文本坐标在 <strong>48% 页宽</strong>处把每行拆成左右栏，按<strong>分带 → 左栏 → 右栏 → 纵向位置</strong>排成阅读顺序，再按块翻译；全宽图、图注和表格作为分带屏障保留在原位。右侧译文是单栏重排，不会覆盖原 PDF。</p>
+    <div class="meta">
+      <span class="code-chip">pdf-reader.mjs · getPageData()</span>
+      <span class="code-chip">pdf-layout.mjs · analyzeLayout()</span>
+      <span>示例：BERT 第 1 页 · twoColumns = true</span>
+    </div>
+  </header>
+
+  <main class="flow">
+    <section class="card extract">
+      <div class="card-head">
+        <div class="num blue">01</div>
+        <div>
+          <h2>提取页面对象</h2>
+          <p class="sub">PDF.js 同时取文本层与图形层</p>
+        </div>
+      </div>
+      <ul class="api-list">
+        <li>
+          <code>getTextContent()</code>
+          <span>每个文字 item 的 x、baseline、宽高、字体；先统一到页面坐标</span>
+        </li>
+        <li>
+          <code>getOperatorList()</code>
+          <span>图片、矢量图、表格线、公式轮廓；经 <code>graphicsRegions()</code> 变成保护框</span>
+        </li>
+        <li>
+          <code>viewport</code>
+          <span>页面尺寸与旋转信息；旋转页直接退回整页原图</span>
+        </li>
+      </ul>
+      <div class="aside-note">
+        <b>双栏处理不依赖 OCR</b>
+        PDF 文本层保留每个 item 的坐标；拆栏只是在坐标上分组，不改变原页面的渲染。
+      </div>
+      <div class="chips"><span>坐标层拆栏</span><span>原页不动</span><span>图表保留</span></div>
+      <div class="output-pill">
+        <b>交给版面分析</b><br>
+        text items + graphics regions + viewport
+      </div>
+    </section>
+
+    <div class="arrow">→</div>
+
+    <section class="card layout">
+      <div class="card-head">
+        <div class="num pink">02</div>
+        <div>
+          <h2>版面分析：决定“先读哪一栏”</h2>
+          <p class="sub">pdf-layout.mjs · analyzeLayout()</p>
+        </div>
+      </div>
+      <div class="layout-body">
+        <ol class="steps">
+          <li><span class="n">1</span><div><b>基线聚行。</b>同一 baseline 的文字 item 合成一行。</div></li>
+          <li><span class="n">2</span><div><b>在 48% 处拆栏。</b>当前行起点在 48% 左侧、下一个 item 落在右侧且 gap &gt; 8，就切成左右两段；<code>Figure / Fig. / Table</code> 开头的图注先整体保留，不拆。</div></li>
+          <li><span class="n">3</span><div><b>分类并保护。</b>标题、小标题、正文、脚注；公式、图、表、旋转文字进入 <code>original</code> 保护块。</div></li>
+          <li><span class="n">4</span><div><b>判断是否双栏。</b>右半页有 &gt; 5 行正文，且左半页有 &gt; 5 行正文结束在 56% 页宽之前。</div></li>
+          <li><span class="n">5</span><div><b>排序并合并。</b>左栏整体先于右栏；同一栏内、x 差 &lt; 18 且行距紧的折行才合并成段。</div></li>
+          <li><span class="n">6</span><div><b>全宽块分带。</b>宽 &gt; 65% 页宽的块（图表、表格、跨栏内容）成为 band 屏障；<code>Figure 1:</code> 这类跨过中线的图注也是屏障，即使只有一行高。</div></li>
+        </ol>
+
+        <div class="page-wrap">
+          <div class="page-label"><span>页面坐标</span><b>阅读顺序</b></div>
+          <div class="page">
+            <span class="order-tag">48% gutter</span>
+            <div class="page-title">标题 · 全宽</div>
+            <div class="page-cols">
+              <div class="page-col">
+                <div class="block-box">① 左栏<br>段落</div>
+                <div class="page-line"></div><div class="page-line"></div>
+                <div class="page-line short"></div>
+                <div class="page-line"></div>
+              </div>
+              <div class="page-col">
+                <div class="block-box right">② 右栏<br>段落</div>
+                <div class="page-line"></div><div class="page-line"></div>
+                <div class="page-line short"></div>
+                <div class="page-line"></div>
+              </div>
+            </div>
+            <div class="barrier">图 / 表 · 全宽屏障</div>
+            <div class="page-cols" style="flex:.85">
+              <div class="page-col">
+                <div class="block-box">③ 下一带<br>左栏</div>
+                <div class="page-line"></div><div class="page-line short"></div>
+              </div>
+              <div class="page-col">
+                <div class="block-box right">④ 下一带<br>右栏</div>
+                <div class="page-line"></div><div class="page-line short"></div>
+              </div>
+            </div>
+          </div>
+          <div class="order-note"><b>① → ② → 图 → ③ → ④</b><br><code>band</code> → 左栏 → 右栏 → <code>y</code></div>
+          <div class="order-note variant">
+            <b>常见变体：全宽图 + 图注 + 双栏正文</b><br>
+            图注以 <code>Figure 1:</code> 开头并跨过 48% 中线，所以不拆栏；裁图在注文上方结束。阅读顺序是 <b>图 → 图注 → 左栏 → 右栏</b>，页脚页码不进入正文。
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="arrow">→</div>
+
+    <section class="card output">
+      <div class="card-head">
+        <div class="num teal">03</div>
+        <div>
+          <h2>翻译与呈现</h2>
+          <p class="sub">按 blocks[] 顺序，不按视觉坐标逐栏覆盖</p>
+        </div>
+      </div>
+      <ul class="translate-list">
+        <li><span class="tick">✓</span><div><b>语境先行。</b>前 3 页摘要与正文，最多 16,000 字；当前页再带前页 1,800 字、后页 1,200 字。</div></li>
+        <li><span class="tick">✓</span><div><b>按块分批。</b>每批最多 8 块 / 3,000 字；每批都复用同一份论文语境与前后页。</div></li>
+        <li><span class="tick">✓</span><div><b>结构校验。</b>解析 JSON，逐块检查译文完整、公式占位符 <code>⟦M0⟧</code> 一个不少。</div></li>
+        <li><span class="tick">✓</span><div><b>右侧单栏重排。</b><code>renderPageResult()</code> 按 blocks 顺序输出；图表 / 公式以原页裁图插回对应位置。</div></li>
+      </ul>
+      <div class="example">
+        <div class="example-label">BERT 第 1 页 · 实际 blocks 顺序</div>
+        <b>b0 标题</b><span class="seq">→</span><b>b1 Abstract</b><span class="seq">→</span><b>b2–b3 左栏</b><span class="seq">→</span><b>b4 Introduction</b><span class="seq">→</span><b>b5 左栏</b><span class="seq">→</span><b>b6 右栏</b>
+      </div>
+      <div class="split-preview">
+        <div class="pane">
+          <div class="pane-label">左侧 <span>原 PDF 页面</span></div>
+          <div class="tiny-line dark" style="width:58%;margin-left:21%"></div>
+          <div class="tiny-line" style="margin-top:8px"></div><div class="tiny-line"></div>
+          <div class="tiny-line short"></div><div class="tiny-line"></div>
+          <div class="tiny-line short"></div><div class="tiny-line"></div>
+        </div>
+        <div class="pane translated">
+          <div class="pane-label"><span>右侧</span><b>译文</b></div>
+          <div class="tiny-line dark" style="width:72%;margin-left:14%"></div>
+          <div class="tiny-line" style="margin-top:8px"></div><div class="tiny-line"></div>
+          <div class="tiny-line short"></div><div class="tiny-line"></div>
+          <div class="tiny-line short"></div><div class="tiny-line"></div>
+        </div>
+      </div>
+      <div class="output-pill" style="margin-top:14px">
+        <b>关键：</b>双栏只影响“抽出来的阅读顺序”，不影响右侧译文的版式。译文始终是一条单栏阅读流。
+      </div>
+    </section>
+  </main>
+
+  <div class="bottom">
+    <div class="rulebox">
+      <span class="label">Reading order</span>
+      <div class="formula"><code>band</code> → 左栏 → 右栏 → <code>y</code>；同一栏内才合并折行，跨栏不合并。</div>
+    </div>
+    <div class="warnbox">
+      <span class="icon">!</span>
+      <div><b>当前是启发式。</b>固定 48% 中线，不适合三栏、不等宽栏；跨栏摘要若被文本层拆成左右 item，也可能被切开解读。</div>
+    </div>
+  </div>
+</body>
+</html>

@@ -45,6 +45,7 @@ async function main(){
     if(real) content=await sandbox.callChat(msg.messages,msg);
     else if(payload.task==='paper-context')content=JSON.stringify({topic:'机器学习论文',glossary:{attention:'注意力',Transformer:'Transformer'}});
     else if(payload.task==='translate')content=JSON.stringify({translations:Object.fromEntries(payload.blocks.map(b=>[b.id,'译文：'+b.text]))});
+    else if(payload.task==='formula')content=JSON.stringify({formulas:Object.fromEntries(payload.formulas.map(f=>[f.id,'\\frac{1}{G}\\sum_{i=1}^{G}\\pi_\\theta(o_i|q)']))});
     else if(payload.task==='summary')content=JSON.stringify({summary:'本文提出了一种基于注意力的序列转换模型，覆盖方法、实验与结论。'});
     else content='划词译文：'+(longSelection?payload.selection.repeat(50):payload.selection);
     res.setHeader('Content-Type','application/json');res.end(JSON.stringify(req.url.endsWith('/completions')?{choices:[{message:{content}}]}:{ok:true,content}));
@@ -59,13 +60,13 @@ async function main(){
  const profileRoot=path.join(__dirname,'fixtures');
  const profile=fs.mkdtempSync(path.join(profileRoot,'ctx-pdf-'));
  fs.mkdirSync(path.join(profile,'Crashpad'),{recursive:true});
- const chrome=spawn(process.env.CHROME_PATH||'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',['--headless=new','--disable-crashpad-for-testing','--disable-crash-reporter','--disable-breakpad','--disable-gpu','--no-sandbox','--no-first-run','--remote-debugging-port=0','--user-data-dir='+profile,...(extension?['--enable-unsafe-extension-debugging']:[]),'about:blank'],{stdio:['ignore','ignore','pipe'],windowsHide:true});
+ const chrome=spawn(process.env.BROWSER_PATH||process.env.CHROME_PATH||'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',['--headless=new','--disable-crashpad-for-testing','--disable-crash-reporter','--disable-breakpad','--disable-gpu','--no-sandbox','--no-first-run','--remote-debugging-port=0','--user-data-dir='+profile,...(extension?['--enable-unsafe-extension-debugging']:[]),'about:blank'],{stdio:['ignore','ignore','pipe'],windowsHide:true});
  let launchError='';chrome.stderr.on('data',data=>{launchError=(launchError+data).slice(-2000);});
  chrome.on('error',error=>{launchError=error.message;});
  let page;
  try {
   for(let i=0;i<100 && !fs.existsSync(path.join(profile,'DevToolsActivePort'));i++)await sleep(100);
-  if(!fs.existsSync(path.join(profile,'DevToolsActivePort'))) throw new Error('Chrome startup failed: '+launchError+'; exit='+chrome.exitCode);
+  if(!fs.existsSync(path.join(profile,'DevToolsActivePort'))) throw new Error('Browser startup failed: '+launchError+'; exit='+chrome.exitCode);
   const debug=fs.readFileSync(path.join(profile,'DevToolsActivePort'),'utf8').split('\n')[0];
   let targets=await(await fetch('http://127.0.0.1:'+debug+'/json/list')).json();
   let appBase=`http://127.0.0.1:${port}`;
@@ -80,7 +81,7 @@ async function main(){
     const options=targets.find(t=>t.url==='chrome-extension://'+loaded.id+'/options.html');
     const sw=targets.find(t=>options && t.type==='service_worker'&&t.url===options.url.replace('options.html','background.js'));
     if(!sw) console.log('Extension load diagnostics',loaded,targets.map(t=>({type:t.type,url:t.url,title:t.title})));
-    assert.ok(sw,'Chrome did not load the unpacked extension');
+    assert.ok(sw,'Browser did not load the unpacked extension');
     appBase=new URL(sw.url).origin;
     if(appBase==='null') appBase=sw.url.slice(0,-'/background.js'.length);
     const worker=await cdp(sw.webSocketDebuggerUrl);
@@ -197,7 +198,7 @@ async function main(){
       const p=await pdf.getPage(n),v=p.getViewport({scale:1}),t=await p.getTextContent(),ops=await p.getOperatorList();
       const graphics=engine.graphicsRegions(ops,v,lib);
       const l=engine.analyzeLayout(t,v,graphics,k=>{try{return p.commonObjs.get(k)?.name||'';}catch{return '';}},{pageNumber:n});
-      rows.push({page:n,width:v.width,text:l.blocks.filter(b=>b.kind==='text').length,original:l.blocks.filter(b=>b.kind==='original').length,twoColumns:l.twoColumns,chars:l.text.length,graphics:graphics.length,overlap:l.blocks.filter(b=>b.kind==='text').some(b=>graphics.filter(g=>g.kind!=='rule').some(g=>engine.intersects(b,g))),blocks:l.blocks,supplements:l.supplements?.length||0});
+      rows.push({page:n,width:v.width,text:l.blocks.filter(b=>b.kind==='text').length,original:l.blocks.filter(b=>b.kind==='original').length,twoColumns:l.twoColumns,chars:l.text.length,graphics:graphics.length,overlap:l.blocks.filter(b=>b.kind==='text' && !b.caption).some(b=>graphics.filter(g=>g.kind!=='rule').some(g=>engine.intersects(b,g))),blocks:l.blocks,supplements:l.supplements?.length||0});
     }await pdf.destroy();return rows;
    })()`);
    assert.ok(report.length>10);assert.ok(report.some(r=>r.chars>500));assert.ok(report.every(r=>!r.overlap));
@@ -364,7 +365,7 @@ async function main(){
   await sleep(300);
   if(path.dirname(path.resolve(profile))===path.resolve(profileRoot) && path.basename(profile).startsWith('ctx-pdf-')) {
     try {fs.rmSync(profile,{recursive:true,force:true,maxRetries:8,retryDelay:300});}
-    catch(error){console.warn('Temporary Chrome profile cleanup:',error.message);}
+    catch(error){console.warn('Temporary browser profile cleanup:',error.message);}
   }
  }
 }

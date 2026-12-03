@@ -3,11 +3,12 @@
 <p align="center"><img src="docs/screenshots/logo.png" width="340" alt="logo" /></p>
 
 <p align="center">
-  <img alt="Chrome Manifest V3" src="https://img.shields.io/badge/Chrome-MV3-4285f4">
+  <img alt="Chromium Manifest V3" src="https://img.shields.io/badge/Chromium-MV3-4285f4">
   <img alt="Chrome 116+" src="https://img.shields.io/badge/Chrome-116%2B-4285f4">
+  <img alt="Edge 116+" src="https://img.shields.io/badge/Edge-116%2B-0078d4">
 </p>
 
-自带 API Key 的 Chrome 双语翻译扩展。网页、论文、PDF 都能翻；看不懂的术语，可以点开看一版写给外行的「中译中」讲解。
+自带 API Key 的 Chrome / Edge 双语翻译扩展。网页、论文、PDF 都能翻；看不懂的术语，可以点开看一版写给外行的「中译中」讲解。
 
 ## 主要功能
 
@@ -36,7 +37,20 @@
 3. 点 **加载已解压的扩展程序**，选择包含 `manifest.json` 的文件夹。
 4. 首次安装会自动打开设置页；之后修改代码，在扩展页点刷新 ↻ 即可。
 
-> 这是 Chrome 商店之外的加载方式，不能双击安装。使用安装包时请先解压。
+> 这是浏览器商店之外的加载方式，不能双击安装。使用安装包时请先解压。
+>
+> Chrome 和 Edge 各自维护独立的扩展数据：在其中一个浏览器里配置的 API Key、设置和笔记，不会自动同步到另一个。
+
+## 浏览器兼容性
+
+| 浏览器 | 状态 |
+|---|---|
+| Google Chrome 116+ | 支持，已在 Chrome 158 实测 |
+| Microsoft Edge 116+ | 支持，已在 Edge 156 实测（加载方式同 Chrome） |
+| 其他 Chromium 内核浏览器（如 Ego） | 兼容；已在 Ego lite 0.6.4.23 做过冒烟验证（加载、四个快捷键、content script 通信） |
+| Firefox / Safari | 不支持；本项目依赖 `chrome.*` Manifest V3 API |
+
+Edge 的扩展快捷键页是 `edge://extensions/shortcuts`，Chrome 是 `chrome://extensions/shortcuts`；两边都可以重新绑定。
 
 ## 配置 API Key
 
@@ -88,14 +102,16 @@
 | 论文站点自动翻译 | 默认开启 |
 | 高级参数 | 每批段落数、并发、单页上限、JSON 模式 |
 
-快捷键可在 `chrome://extensions/shortcuts` 修改：
+快捷键可在 `chrome://extensions/shortcuts`（Edge 为 `edge://extensions/shortcuts`）修改：
 
 | 快捷键 | 功能 |
 |---|---|
-| `Alt+Shift+R` | 按当前站点模式启动翻译 |
+| `Alt+Shift+3` | 按当前站点模式启动翻译 |
 | `Alt+Shift+F` | 快速翻译 |
-| `Alt+Shift+P` | 精确翻译（语境 + 思考） |
-| `Alt+Shift+T` | 显示 / 隐藏译文 |
+| `Alt+Shift+2` | 精确翻译（语境 + 思考） |
+| `Alt+Shift+1` | 显示 / 隐藏译文 |
+
+> 旧默认键 `Alt+Shift+T/P/R` 在 Chrome / Edge 中都无法注册（被浏览器或系统占用）；改用数字组合后已在两者实测可用。已经安装旧版、快捷键一栏为空的话，更新不会自动补上，请到快捷键页点「恢复默认」或手动绑定 `Alt+Shift+1/2/3`。如果你之前自定义过快捷键，会保留你的设置。
 
 ## 隐私与安全
 
@@ -105,7 +121,7 @@
 
 ## 开发与测试
 
-依赖 Node.js 18+、Chrome；生成图标需要 Python 3 + Pillow。
+依赖 Node.js 18+、Chromium 内核浏览器（Chrome 或 Edge）；生成图标需要 Python 3 + Pillow。
 
 ```powershell
 node test/test-background.js    # 后台单元测试
@@ -123,6 +139,7 @@ node test/pdf-test.js --extension          # 加载扩展，验证 PDF 阅读器
 node test/pdf-test.js --extension --auto   # 自动翻译
 node test/pdf-test.js --extension --tree   # 本地资料目录
 node test/options-browser-check.js         # 操作设置页
+node test/browser-compat-check.js          # 端到端：快捷键、注入、消息、翻译
 ```
 
 真实接口测试会消耗少量 API 费用。先在项目根目录创建 `.test-key.txt` 写入 `sk-...`，再运行：
@@ -131,16 +148,24 @@ node test/options-browser-check.js         # 操作设置页
 node test/real-api-test.js
 ```
 
-如果 Chrome 不在默认路径，设置 `CHROME_PATH` 环境变量。完整测试脚本见 `test/`。
+如果浏览器不在默认路径，扩展加载类测试（`options-browser-check`、`pdf-test`、`browser-compat-check`）读取 `BROWSER_PATH`；旧截图脚本仍用 `CHROME_PATH`。例如用 Edge 跑扩展加载测试：
+
+```powershell
+$env:BROWSER_PATH = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+node test/options-browser-check.js
+node test/pdf-test.js --extension
+```
+
+完整测试脚本见 `test/`。
 
 ## 常见问题
 
 | 现象 | 处理 |
 |---|---|
 | 提示未配置 Key / `401` / `402` | 检查设置页 Key；`401` 多为 Key 错误，`402` 为余额不足 |
-| 点了没反应 | `chrome://`、扩展商店等页面不支持注入；PDF 请走弹窗里的「PDF 翻译」 |
+| 点了没反应 | `chrome://`、`edge://`、扩展商店等页面不支持注入；PDF 请走弹窗里的「PDF 翻译」 |
 | 更新后样式混排 | 刷新页面，或点弹窗里的「重新翻译」 |
-| 快捷键无效 | 到 `chrome://extensions/shortcuts` 检查冲突；Chrome 保留键不能绑定 |
+| 快捷键无效 | 到 `chrome://extensions/shortcuts`（Edge 为 `edge://extensions/shortcuts`）检查冲突；浏览器保留键不能绑定 |
 | 没有 💡 浮标 | 确认概念解释已开启；该段可能没有被模型判定为需要解释 |
 | 论文里的图错位 | 图由原网站用 SVG 渲染，扩展只翻译图注、不改图形；可用无扩展窗口对照 |
 

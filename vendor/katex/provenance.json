@@ -1,0 +1,7 @@
+{
+  "package": "katex",
+  "version": "0.16.22",
+  "source": "https://unpkg.com/katex@0.16.22/dist/",
+  "license": "MIT",
+  "files": ["katex.min.js", "katex.min.css", "fonts/*", "LICENSE"]
+}

@@ -1,15 +1,16 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>PDF · 语境翻译</title><link rel="stylesheet" href="ui.css"><link rel="stylesheet" href="pdf.css"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>PDF · 语境翻译</title><link rel="stylesheet" href="ui.css"><link rel="stylesheet" href="pdf.css"><link rel="stylesheet" href="vendor/katex/katex.min.css"></head>
 <body class="pdf-reader">
   <header class="reader-toolbar">
-    <strong id="document-title">PDF 翻译</strong>
+    <strong>PDF 翻译</strong>
     <button id="open-file">打开 PDF</button><input id="file" type="file" accept="application/pdf,.pdf" hidden>
     <form id="url-form"><input id="pdf-url" type="url" aria-label="PDF 链接" placeholder="PDF 或 arXiv 链接" required><button>打开</button></form>
   </header>
   <div class="reader-controls">
+    <strong id="document-title">PDF 翻译</strong>
     <label for="page-number" class="quiet">页码</label><input id="page-number" type="number" min="1" value="1" aria-label="跳转页码" disabled><span id="page-count">/ —</span>
-    <button id="translate-page" class="primary" disabled>翻译本页</button><button id="translate-all" disabled>翻译全文</button><button id="stop" hidden>停止</button>
+    <button id="translate-page" class="primary" disabled>翻译本页</button><button id="translate-all" disabled>翻译全文</button><button id="stop" hidden>停止</button><button id="change-file" class="quiet">更换文件</button>
   </div>
   <div class="reader-workspace">
   <main class="reader-panes">
@@ -79,5 +80,5 @@
     <p id="library-delete-status" role="status"></p>
     <div class="library-folder-footer"><button id="library-delete-cancel">取消</button><button id="library-delete-confirm">删除</button></div>
   </dialog>
-  <script src="shared.js"></script><script src="pdf-compat.js"></script><script type="module" src="pdf-reader.mjs"></script>
+  <script src="shared.js"></script><script src="pdf-compat.js"></script><script src="vendor/katex/katex.min.js"></script><script type="module" src="pdf-reader.mjs"></script>
 </body></html>

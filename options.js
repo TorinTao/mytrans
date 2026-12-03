@@ -162,7 +162,13 @@ function prepareSettings() {
 
 function saveSettings(settings) {
   return new Promise((resolve) => {
-    chrome.storage.local.set(settings, () => resolve(true));
+    try {
+      chrome.storage.local.set(settings, () => {
+        resolve(!chrome.runtime.lastError);
+      });
+    } catch (e) {
+      resolve(false);
+    }
   });
 }
 
@@ -185,7 +191,12 @@ async function onSave(event) {
     showMsg('请填写模型名称', 'err');
     return;
   }
-  await saveSettings(settings);
+  const saved = await saveSettings(settings);
+  if (!saved) {
+    updateSaveState();
+    showMsg('保存失败，请重试。', 'err');
+    return;
+  }
   loadedSettings = settings;
   fillForm(settings);
   baseline = JSON.stringify(readForm());updateSaveState();
@@ -224,7 +235,10 @@ $('form').addEventListener('change', updateSaveState);
 $('btn-test').addEventListener('click', onTest);
 $('btn-reset').addEventListener('click', async () => {
   if (!confirm('恢复默认设置？API Key 和接口地址会被清空。')) return;
-  await saveSettings({ ...CTX_DEFAULTS });
+  if (!(await saveSettings({ ...CTX_DEFAULTS }))) {
+    showMsg('恢复默认失败，请重试。', 'err');
+    return;
+  }
   loadedSettings = { ...CTX_DEFAULTS };
   fillForm(CTX_DEFAULTS);
   baseline = JSON.stringify(readForm());updateSaveState();

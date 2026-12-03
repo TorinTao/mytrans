@@ -1,4 +1,4 @@
-﻿const assert=require('node:assert/strict'),path=require('node:path'),{launch}=require('./browser-tool');
+const assert=require('node:assert/strict'),path=require('node:path'),{launch}=require('./browser-tool');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{const b=await launch();try{
  await b.send('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});await b.open('options.html');
@@ -13,6 +13,6 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  await b.send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});
  await b.click('.side-nav a[href="#sites"]');assert.equal(await b.evaluate('document.querySelector("#sites").hidden'),false);
  assert.equal(await b.evaluate('document.documentElement.scrollWidth<=innerWidth'),true);await b.screenshot(path.join(__dirname,'options-browser-mobile.png'));
- console.log('PASS isolated Chrome extension: pointer navigation, drafts, actual storage, responsive layout and screenshots');
+ console.log('PASS isolated Chromium extension: pointer navigation, drafts, actual storage, responsive layout and screenshots');
  }finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1});
 

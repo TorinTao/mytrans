@@ -137,9 +137,9 @@ function setProgress(percent) {
 
 function modeHint() {
   const enhanced = isEnhanced();
-  if (enhanced) return '增强模式 · 用时与费用较高';
-  if (settings.contextEnabled) return '语境模式';
-  return '';
+  if (enhanced) return '增强模式 · 结合全文语境，耗时与费用更高';
+  if (settings.contextEnabled) return '语境模式 · 结合上下文，术语更统一';
+  return '快速模式 · 只翻译当前页面';
 }
 
 function render(status) {
@@ -165,12 +165,13 @@ function render(status) {
 
   const translated = status.translated || 0;
   const pending = status.pending || 0;
+  const failed = status.failed || 0;
   const busy = status.running || status.following;
 
   if (status.running) {
     setDot('warn');
     $('status-text').textContent = `正在翻译 ${status.done + status.failed}/${status.total} 段`;
-    $('status-sub').textContent = modeHint();
+    $('status-sub').textContent = modeHint() + (failed ? ` · 失败 ${failed} 段` : '');
     const total = Math.max(1, status.total || 1);
     setProgress(((status.done + status.failed) / total) * 100);
     main.textContent = '停止';
@@ -178,21 +179,34 @@ function render(status) {
   } else if (status.following) {
     setDot('ok');
     $('status-text').textContent = `已翻译 ${translated} 段`;
-    $('status-sub').textContent = `滚动时自动继续`;
+    $('status-sub').textContent = failed ? `滚动时自动继续 · 失败 ${failed} 段` : '滚动时自动继续';
     setProgress((translated / Math.max(1, translated + pending)) * 100);
     main.textContent = '停止';
     main.disabled = false;
   } else if (translated > 0) {
-    setDot(status.hidden ? 'accent' : 'ok');
-    $('status-text').textContent = status.hidden ? `译文已隐藏（${translated} 段）` : `翻译完成 ${translated} 段`;
+    setDot(status.hidden ? 'accent' : failed ? 'warn' : 'ok');
+    $('status-text').textContent = failed
+      ? `已完成 ${translated} 段 · 失败 ${failed} 段`
+      : status.hidden
+        ? `译文已隐藏（${translated} 段）`
+        : `翻译完成 ${translated} 段`;
     $('status-sub').textContent = status.hidden
-      ? ''
+      ? '显示译文后可继续翻译'
       : pending > 0
         ? `还有 ${pending} 段未翻译`
-        : modeHint();
+        : failed
+          ? '可点“重新翻译”补齐失败段落'
+          : modeHint();
     setProgress(null);
     main.textContent = pending > 0 && !status.hidden ? '继续翻译' : '翻译完成';
     main.disabled = pending === 0 || status.hidden;
+  } else if (failed > 0) {
+    setDot('err');
+    $('status-text').textContent = `翻译失败 ${failed} 段`;
+    $('status-sub').textContent = '检查接口配置或网络后重试。';
+    setProgress(null);
+    main.textContent = '重试翻译';
+    main.disabled = false;
   } else {
     setDot('accent');
     $('status-text').textContent = '准备翻译';

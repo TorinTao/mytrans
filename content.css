@@ -3,9 +3,9 @@
   display: block;
   margin: 0.35em 0 0.75em;
   padding-left: 0.65em;
-  border-left: 2px solid rgba(236, 72, 153, 0.5);
+  border-left: 2px solid rgba(190, 24, 93, 0.32);
   color: inherit;
-  opacity: 0.95;
+  opacity: 0.98;
   font-style: normal;
   letter-spacing: normal;
   text-align: inherit;
@@ -16,7 +16,7 @@
 
 @keyframes ctx-fade-in {
   from { opacity: 0; transform: translateY(2px); }
-  to { opacity: 0.95; transform: none; }
+  to { opacity: 0.98; transform: none; }
 }
 
 /* ---------- 正文：双语对照（非默认） ---------- */
@@ -56,7 +56,7 @@ html.ctx-heading-replace .ctx-trans.ctx-trans-heading {
 html:not(.ctx-heading-replace) .ctx-trans.ctx-trans-heading {
   opacity: 0.92;
   margin: 0.1em 0 0.55em;
-  border-left-color: rgba(236, 72, 153, 0.3);
+  border-left-color: rgba(190, 24, 93, 0.3);
 }
 
 /* ---------- 目录译文：包在链接内部，覆盖模式只显示译文、链接仍可点 ---------- */
@@ -78,7 +78,7 @@ html.ctx-replace .ctx-trans.ctx-trans-toc {
 .ctx-trans.ctx-trans-cell {
   margin: 0.2em 0 0;
   font-size: 0.92em;
-  border-left-color: rgba(236, 72, 153, 0.3);
+  border-left-color: rgba(190, 24, 93, 0.3);
 }
 
 /* 从原文克隆进译文的 MathML 公式保持原始字号 */
@@ -88,27 +88,10 @@ html.ctx-replace .ctx-trans.ctx-trans-toc {
 
 /* ---------- 正在翻译的段落 ---------- */
 .ctx-pending {
-  outline: 1.5px dashed rgba(236, 72, 153, 0.7);
+  outline: 1px dashed rgba(190, 24, 93, 0.32);
   outline-offset: 2px;
   border-radius: 3px;
-  background-image: linear-gradient(
-    100deg,
-    rgba(236, 72, 153, 0) 25%,
-    rgba(236, 72, 153, 0.1) 50%,
-    rgba(236, 72, 153, 0) 75%
-  );
-  background-size: 200% 100%;
-  animation: ctx-pending-pulse 1.2s ease-in-out infinite, ctx-pending-shimmer 1.4s linear infinite;
-}
-
-@keyframes ctx-pending-pulse {
-  0%, 100% { outline-color: rgba(236, 72, 153, 0.25); }
-  50% { outline-color: rgba(236, 72, 153, 0.9); }
-}
-
-@keyframes ctx-pending-shimmer {
-  from { background-position: 180% 0; }
-  to { background-position: -80% 0; }
+  background: rgba(252, 231, 243, 0.28);
 }
 
 html.ctx-trans-hidden .ctx-trans {
@@ -124,11 +107,11 @@ html.ctx-trans-hidden .ctx-trans {
   padding: 8px 12px;
   border-radius: 8px;
   font: 12px/1.5 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
-  color: #3b3643;
-  background: rgba(255, 255, 255, 0.97);
-  border: 1px solid #f5d9e7;
-  border-left: 3px solid #ec4899;
-  box-shadow: 0 6px 20px rgba(236, 72, 153, 0.18);
+  color: #252733;
+  background: rgba(255, 255, 255, 0.98);
+  border: 1px solid #e4e7ec;
+  border-left: 3px solid #be185d;
+  box-shadow: 0 6px 20px rgba(16, 24, 40, 0.12);
   font-weight: 500;
   pointer-events: none;
   opacity: 0;
@@ -154,26 +137,25 @@ html.ctx-trans-hidden .ctx-trans {
   align-items: center;
   gap: 2px;
   margin-left: 6px;
-  padding: 1px 7px;
+  padding: 2px 8px;
   border: 1px solid #f3c6dd;
   border-radius: 999px;
-  background: #fff5fa;
-  color: #be185d;
-  font: 600 11px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  background: #fff;
+  color: #9d174d;
+  font: 600 11.5px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
   white-space: nowrap;
   vertical-align: baseline;
   cursor: pointer;
   user-select: none;
-  box-shadow: 0 1px 3px rgba(236, 72, 153, 0.12);
-  transition: background 0.15s ease, transform 0.15s ease;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06);
+  transition: background 0.15s ease;
 }
 .ctx-explain-badge:hover,
 .ctx-explain-badge-active {
   background: #fce7f3;
-  transform: translateY(-1px);
 }
 .ctx-explain-badge:focus-visible {
-  outline: 2px solid #ec4899;
+  outline: 2px solid #be185d;
   outline-offset: 2px;
 }
 
@@ -182,12 +164,12 @@ html.ctx-trans-hidden .ctx-trans {
   z-index: 2147483646;
   box-sizing: border-box;
   background: #fff;
-  color: #2b2a33;
-  border: 1px solid #f5d9e7;
-  border-radius: 16px;
-  box-shadow: 0 12px 36px rgba(236, 72, 153, 0.16), 0 2px 6px rgba(43, 42, 51, 0.05);
-  padding: 16px 18px 12px;
-  font: 13px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  color: #252733;
+  border: 1px solid #e4e7ec;
+  border-radius: 12px;
+  box-shadow: 0 16px 44px rgba(16, 24, 40, 0.16), 0 2px 6px rgba(16, 24, 40, 0.05);
+  padding: 18px 18px 12px;
+  font: 14px/1.65 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
   max-height: 74vh;
   overflow: auto;
   overscroll-behavior: contain;
@@ -199,16 +181,16 @@ html.ctx-trans-hidden .ctx-trans {
 }
 .ctx-explain-head {
   position: sticky;
-  top: -16px;
+  top: -18px;
   z-index: 2;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
-  margin: -16px -18px 12px;
-  padding: 16px 18px 9px;
+  margin: -18px -18px 12px;
+  padding: 14px 18px 10px;
   background: #fff;
-  border-bottom: 1px solid #fbe3ef;
+  border-bottom: 1px solid #eef0f3;
 }
 .ctx-explain-heading {
   display: flex;
@@ -217,30 +199,33 @@ html.ctx-trans-hidden .ctx-trans {
   min-width: 0;
 }
 .ctx-explain-title {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
-  letter-spacing: 0.4px;
-  color: #be185d;
+  letter-spacing: 0.2px;
+  color: #9d174d;
 }
 .ctx-explain-sub {
-  font-size: 10.5px;
-  color: #b09aab;
+  font-size: 11px;
+  color: #667085;
 }
 .ctx-explain-close {
   flex: none;
+  width: 28px;
+  height: 28px;
+  margin: -2px -4px 0 0;
   border: 0;
+  border-radius: 6px;
   background: transparent;
-  color: #b09aab;
+  color: #667085;
   font-size: 20px;
   line-height: 1;
-  padding: 0 4px;
   cursor: pointer;
 }
-.ctx-explain-close:hover { color: #db2777; }
+.ctx-explain-close:hover { background: #f2f4f7; color: #9d174d; }
 .ctx-explain-item + .ctx-explain-item {
   margin-top: 16px;
   padding-top: 16px;
-  border-top: 1px dashed #fbe3ef;
+  border-top: 1px solid #f2f4f7;
 }
 .ctx-explain-term {
   display: flex;
@@ -249,102 +234,104 @@ html.ctx-trans-hidden .ctx-trans {
   flex-wrap: wrap;
 }
 .ctx-explain-term-text {
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 700;
-  color: #2b2a33;
+  color: #252733;
   overflow-wrap: anywhere;
 }
 .ctx-explain-kind {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
-  color: #be185d;
+  color: #9d174d;
   background: #fce7f3;
   border-radius: 999px;
-  padding: 1px 7px;
+  padding: 2px 8px;
 }
 .ctx-explain-full {
-  margin: 2px 0 0;
-  color: #a78a9c;
-  font-size: 11px;
-  line-height: 1.5;
+  margin: 3px 0 0;
+  color: #667085;
+  font-size: 12px;
+  line-height: 1.55;
   overflow-wrap: anywhere;
 }
 .ctx-explain-short {
-  margin: 9px 0 0;
-  padding: 8px 10px;
-  border-radius: 9px;
-  background: #fff5fa;
-  color: #9d174d;
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fdf2f8;
+  color: #831843;
   font-weight: 600;
-  font-size: 13px;
-  line-height: 1.65;
+  font-size: 14px;
+  line-height: 1.7;
 }
 .ctx-explain-lead {
-  margin-top: 9px;
+  margin-top: 10px;
 }
 .ctx-explain-lead .ctx-explain-short {
   margin-top: 3px;
 }
 .ctx-explain-section {
-  margin-top: 11px;
+  margin-top: 12px;
 }
 .ctx-explain-label {
-  margin-bottom: 3px;
-  color: #be185d;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.5px;
+  margin-bottom: 4px;
+  color: #9d174d;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
 }
 .ctx-explain-body {
   margin: 0;
-  color: #46404a;
-  font-size: 13px;
-  line-height: 1.8;
+  color: #344054;
+  font-size: 14px;
+  line-height: 1.75;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .ctx-explain-analogy .ctx-explain-body {
-  padding: 7px 9px;
+  padding: 9px 11px;
   border-left: 2px solid #f9a8d4;
   border-radius: 0 8px 8px 0;
-  background: #fff7fb;
+  background: #fdf2f8;
   color: #6b4157;
 }
 .ctx-explain-role .ctx-explain-body {
-  color: #5b4b57;
+  color: #475467;
 }
 .ctx-explain-misconception .ctx-explain-body {
-  padding: 7px 9px;
-  border-left: 2px solid #fbbf24;
+  padding: 9px 11px;
+  border-left: 2px solid #f5d08a;
   border-radius: 0 8px 8px 0;
-  background: #fffaf0;
+  background: #fffbeb;
   color: #7a5a2e;
 }
 .ctx-explain-example .ctx-explain-body {
-  color: #8b7f8c;
-  font-size: 12px;
+  color: #667085;
+  font-size: 13px;
 }
 .ctx-explain-actions {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  margin-top: 12px;
+  margin-top: 14px;
 }
 .ctx-explain-simplify {
-  border: 1px solid #f3c6dd;
-  border-radius: 999px;
+  height: 30px;
+  border: 1px solid #cbd2dc;
+  border-radius: 8px;
   background: #fff;
-  color: #be185d;
-  padding: 3px 10px;
-  font: 600 11px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  color: #9d174d;
+  padding: 0 12px;
+  font: 600 12px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
   cursor: pointer;
 }
 .ctx-explain-simplify:hover {
   background: #fdf2f8;
+  border-color: #f3c6dd;
 }
 .ctx-explain-simplify:focus-visible {
-  outline: 2px solid #ec4899;
+  outline: 2px solid #be185d;
   outline-offset: 2px;
 }
 .ctx-explain-simplify:disabled {
@@ -352,35 +339,35 @@ html.ctx-trans-hidden .ctx-trans {
   cursor: default;
 }
 .ctx-explain-simplify-state {
-  color: #b09aab;
-  font-size: 10.5px;
+  color: #667085;
+  font-size: 11.5px;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 .ctx-explain-simpler {
   margin-top: 12px;
-  padding: 10px 11px;
-  border: 1px dashed #f3c6dd;
-  border-radius: 11px;
-  background: #fffafc;
+  padding: 12px;
+  border: 1px solid #f3c6dd;
+  border-radius: 10px;
+  background: #fdf2f8;
 }
 .ctx-explain-simpler-label {
   margin-bottom: 7px;
-  color: #be185d;
-  font-size: 10px;
+  color: #9d174d;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.04em;
 }
 .ctx-explain-simpler-short {
   margin-top: 0;
 }
 .ctx-explain-foot {
   margin-top: 14px;
-  padding-top: 8px;
-  border-top: 1px solid #fbe3ef;
+  padding-top: 9px;
+  border-top: 1px solid #eef0f3;
   text-align: right;
-  color: #c3b3c1;
-  font-size: 10px;
+  color: #667085;
+  font-size: 11px;
 }
 @media (max-width: 640px) {
   .ctx-explain-card {
@@ -390,13 +377,13 @@ html.ctx-trans-hidden .ctx-trans {
     bottom: 8px;
     width: auto !important;
     max-height: 74vh;
-    padding: 14px 16px 10px;
-    border-radius: 18px;
+    padding: 16px 16px 10px;
+    border-radius: 12px;
   }
   .ctx-explain-head {
-    top: -14px;
-    margin: -14px -16px 12px;
-    padding: 14px 16px 9px;
+    top: -16px;
+    margin: -16px -16px 12px;
+    padding: 13px 16px 9px;
   }
 }
 
@@ -404,31 +391,31 @@ html.ctx-trans-hidden .ctx-trans {
 .ctx-sel-btn {
   position: fixed;
   z-index: 2147483647;
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #f472b6, #ec4899);
+  background: #be185d;
   color: #fff;
   display: flex;
   align-items: center;
   justify-content: center;
   font: 700 13px/1 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
-  box-shadow: 0 4px 14px rgba(236, 72, 153, 0.4);
+  box-shadow: 0 4px 14px rgba(16, 24, 40, 0.24);
   cursor: pointer;
   user-select: none;
 }
-.ctx-sel-btn:hover { filter: brightness(1.06); }
+.ctx-sel-btn:hover { background: #9d174d; }
 
 .ctx-sel-card {
   position: fixed;
   z-index: 2147483646;
   background: #fff;
-  color: #2b2a33;
-  border: 1px solid #f5d9e7;
-  border-radius: 16px;
-  box-shadow: 0 8px 32px rgba(236, 72, 153, 0.12), 0 2px 6px rgba(43, 42, 51, 0.04);
+  color: #252733;
+  border: 1px solid #e4e7ec;
+  border-radius: 12px;
+  box-shadow: 0 16px 44px rgba(16, 24, 40, 0.16), 0 2px 6px rgba(16, 24, 40, 0.05);
   padding: 16px;
-  font: 13px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  font: 14px/1.65 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
   max-height: 60vh;
   overflow: auto;
 }
@@ -439,62 +426,65 @@ html.ctx-trans-hidden .ctx-trans {
   margin-bottom: 12px;
 }
 .ctx-sel-title {
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 700;
-  color: #be185d;
-  letter-spacing: 0.4px;
+  color: #9d174d;
+  letter-spacing: 0.03em;
 }
 .ctx-sel-close {
+  width: 28px;
+  height: 28px;
   border: 0;
+  border-radius: 6px;
   background: transparent;
-  color: #b09aab;
+  color: #667085;
   font-size: 16px;
   line-height: 1;
   cursor: pointer;
-  padding: 2px 4px;
+  padding: 0;
 }
-.ctx-sel-close:hover { color: #db2777; }
+.ctx-sel-close:hover { background: #f2f4f7; color: #9d174d; }
 .ctx-sel-src {
-  font-size: 11px;
-  color: #8b7f8c;
-  border-left: 2px solid #f9a8d4;
+  font-size: 12px;
+  color: #667085;
+  border-left: 2px solid #f3c6dd;
   padding-left: 8px;
   margin-bottom: 8px;
   max-height: 3.4em;
   overflow: hidden;
 }
 .ctx-sel-trans {
-  font-size: 13px;
-  color: #2b2a33;
+  font-size: 14px;
+  color: #252733;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.ctx-sel-trans.loading { color: #a394a4; }
+.ctx-sel-trans.loading { color: #667085; }
 .ctx-sel-error { color: #b91c1c; }
 .ctx-sel-foot {
   display: flex;
   justify-content: flex-end;
-  margin-top: 8px;
+  margin-top: 10px;
 }
 .ctx-sel-copy {
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid #eec2d8;
-  background: #fff5fa;
-  color: #be185d;
-  font-size: 11px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 7px;
+  border: 1px solid #cbd2dc;
+  background: #fff;
+  color: #475467;
+  font-size: 12px;
   cursor: pointer;
 }
-.ctx-sel-copy:hover { background: #fce7f3; }
+.ctx-sel-copy:hover { background: #f9fafb; border-color: #98a2b3; }
 
 .ctx-sel-close:focus-visible,
 .ctx-sel-copy:focus-visible {
-  outline: 2px solid #ec4899;
-  outline-offset: 3px;
+  outline: 2px solid #be185d;
+  outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ctx-trans, .ctx-pending { animation: none; }
+  .ctx-trans, .ctx-pending, .ctx-explain-card { animation: none; }
   #ctx-hud { transition: none; }
 }

@@ -65,6 +65,7 @@ export function validateSnapshot(value) {
   const box=b=>b && ['x','y','w','h'].every(k=>Number.isFinite(b[k]) && Math.abs(b[k])<100000) && b.w>=0 && b.h>=0;
   for(const page of value.pages) {
     if(!Number.isInteger(page.number) || page.number<1 || page.number>value.totalPages || pageIds.has(page.number) || !page.layout || !Array.isArray(page.layout.blocks) || page.layout.blocks.length>10000 || typeof page.layout.text!=='string' || typeof page.summary!=='string' || typeof page.complete!=='boolean' || !page.translations || typeof page.translations!=='object' || Array.isArray(page.translations))fail();
+    if(page.formulas!==undefined && (!page.formulas || typeof page.formulas!=='object' || Array.isArray(page.formulas) || Object.values(page.formulas).some(v=>typeof v!=='string' || v.length>8000)))fail();
     pageIds.add(page.number);const ids=new Set();
     for(const block of page.layout.blocks) {
       if(!box(block) || typeof block.id!=='string' || !/^b\d+$/.test(block.id) || ids.has(block.id) || !['text','original'].includes(block.kind))fail();ids.add(block.id);

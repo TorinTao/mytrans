@@ -164,7 +164,7 @@ async function sendToTab(tabId, message) {
     await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] });
     await chrome.tabs.sendMessage(tabId, message);
   } catch (e) {
-    /* chrome://、扩展商店等页面无法注入，忽略 */
+    /* chrome://、edge://、扩展商店等页面无法注入，忽略 */
   }
 }
 

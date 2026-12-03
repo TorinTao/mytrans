@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "语境翻译 · Context Translate",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "description": "默认快速翻译；增强站点自动语境 + 思考，翻译后可生成外行版概念详解。自带 API Key，支持任意 OpenAI 兼容接口（默认 DeepSeek）。",
   "minimum_chrome_version": "116",
   "permissions": ["storage", "scripting", "activeTab"],
@@ -25,7 +25,7 @@
   ],
   "commands": {
     "toggle-translate": {
-      "suggested_key": { "default": "Alt+Shift+T" },
+      "suggested_key": { "default": "Alt+Shift+1" },
       "description": "翻译当前页面 / 显示或隐藏译文"
     },
     "translate-fast": {
@@ -33,11 +33,11 @@
       "description": "快速翻译（不分析语境、不思考）"
     },
     "translate-precise": {
-      "suggested_key": { "default": "Alt+Shift+P" },
+      "suggested_key": { "default": "Alt+Shift+2" },
       "description": "精确翻译（语境分析 + 思考模式）"
     },
     "translate-start": {
-      "suggested_key": { "default": "Alt+Shift+R" },
+      "suggested_key": { "default": "Alt+Shift+3" },
       "description": "启动翻译（按当前站点模式：快速或增强）"
     }
   },

@@ -70,7 +70,7 @@ module.exports=async function testLibrary({page,evaluate,until,jump,translate,sc
   assert.equal(await evaluate(page,'document.querySelector("#page-number").value'),'3');
   const restoredOffset=await evaluate(page,'(()=>{const s=document.querySelector("#source-scroll").getBoundingClientRect(),p=document.querySelector("#source-page").getBoundingClientRect();return (s.top-p.top)/p.height;})()');
   assert.ok(Math.abs(restoredOffset-savedOffset)<.01,'Saved reading position must restore within the page');
-  await until(page,`(()=>{const t=document.querySelector("#translation").textContent;return t.includes("第 1 页译文：Attention Is All You Need") && t.includes("第 3 页译文：The Transformer follows")})()`,30000);
+  await until(page,`(()=>{const t=document.querySelector("#translation").textContent;return t.includes("译文：Attention Is All You Need") && t.includes("译文：Figure 1: The Transformer") && t.includes("译文：The Transformer follows")})()`,30000);
   assert.equal(await evaluate(page,'document.querySelector("#translation").textContent'),translation);
   assert.equal(await evaluate(page,'document.querySelector("#tab-notes").getAttribute("aria-selected")'),'true');
   assert.equal(await evaluate(page,'document.querySelector("#document-note-editor").value'),documentNote);

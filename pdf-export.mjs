@@ -18,7 +18,7 @@ class PdfPages {
   newPage() {
     this.canvas=document.createElement('canvas');this.canvas.width=this.width;this.canvas.height=this.height;this.ctx=this.canvas.getContext('2d');
     this.ctx.fillStyle='#fff';this.ctx.fillRect(0,0,this.width,this.height);this.ctx.fillStyle='#777';this.ctx.font='18px sans-serif';this.ctx.textBaseline='top';
-    this.ctx.fillText(this.title.slice(0,50),this.margin,38);this.ctx.fillText(`原文第 ${this.number} 页${this.partial?' · 未完成部分保留原文':''}`,this.margin,this.height-52);
+    this.ctx.fillText(this.title.slice(0,50),this.margin,38);if(this.partial)this.ctx.fillText('未完成部分保留原文',this.margin,this.height-52);
     this.y=90;
   }
   async flush() {
@@ -33,8 +33,8 @@ class PdfPages {
     const w=canvas.width*scale,h=canvas.height*scale;await this.room(h+24);
     this.ctx.drawImage(canvas,(this.width-w)/2,this.y,w,h);this.y+=h+26;
   }
-  async paragraph(text,role,maths=new Map()) {
-    const fontSize=role==='title'?34:role==='heading'?28:24,weight=role==='paragraph'?'400':'600';
+  async paragraph(text,role,maths=new Map(),level=1) {
+    const fontSize=role==='title'?34:role==='heading'?(level===1?30:level===2?27:25):24,weight=role==='paragraph'?'400':'600';
     const font=`${weight} ${fontSize}px "Microsoft YaHei", "Noto Sans CJK SC", sans-serif`;
     const max=this.width-2*this.margin;
     let line=[],width=0,lineHeight=fontSize*1.65;
@@ -75,18 +75,11 @@ export async function exportReadingFiles(folder,snapshot,sourcePdf,onProgress=()
     const canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
     await page.render({canvasContext:canvas.getContext('2d'),viewport,annotationMode:0}).promise;
     const record=saved.get(number);await pages.start(number,!record?.complete);
-    html.push(`<section><h2>第 ${number} 页${record?.complete?'':' · 未完成部分保留原文'}</h2>`);markdown.push(`\n## 第 ${number} 页${record?.complete?'':' · 未完成部分保留原文'}`);
+    html.push(`<section data-page="${number}">`);markdown.push('');
     let assetIndex=0;
     const asset=async image=>{
       const name=`p${number}-${assetIndex++}.png`;await writeFile(assets,name,await blobOf(image));
       return {html:`<img src="图像/${name}" alt="原文保留区域">`,md:`![原文保留区域](图像/${name})`};
-    };
-    let supplementsRendered=false;
-    const renderSupplements=async()=>{
-      if(supplementsRendered || !record?.layout.supplements?.length || !Object.keys(record.translations).length)return;
-      supplementsRendered=true;
-      html.push('<details><summary>作者、注释与页脚</summary>');markdown.push('\n### 作者、注释与页脚');
-      for(const box of record.layout.supplements){const image=crop(canvas,box,2),a=await asset(image);html.push(a.html);markdown.push(a.md);await pages.image(image);image.width=image.height=1;}html.push('</details>');
     };
     if(!record || !Object.keys(record.translations).length) {
       const a=await asset(canvas);html.push(a.html);markdown.push(a.md);await pages.image(canvas);
@@ -104,19 +97,19 @@ export async function exportReadingFiles(folder,snapshot,sourcePdf,onProgress=()
           h+=a.html.replace('<img','<img class="math"');md+=a.md;end=match.index+match[0].length;
         }
         h+=escape(translated.slice(end));md+=translated.slice(end);
-        const tag=block.role==='title'?'h1':block.role==='heading'?'h3':'p';html.push(`<${tag}>${h}</${tag}>`);markdown.push((tag==='h1'?'### ':tag==='h3'?'#### ':'')+md);
-        await pages.paragraph(translated,block.role,maths);for(const image of maths.values())image.width=image.height=1;
+        const level=block.role==='heading'?Math.min(3,Math.max(1,block.headingLevel||1)):0;
+        const tag=block.role==='title'?'h1':block.role==='heading'?`h${level+1}`:'p';html.push(`<${tag}>${h}</${tag}>`);
+        markdown.push((tag==='h1'?'# ':tag==='h2'?'## ':tag==='h3'?'### ':tag==='h4'?'#### ':'')+md);
+        await pages.paragraph(translated,block.role,maths,level);for(const image of maths.values())image.width=image.height=1;
       }
-      if(number===1 && block.role==='title')await renderSupplements();
     }
-    await renderSupplements();
     html.push('</section>');canvas.width=canvas.height=1;
     await new Promise(resolve=>setTimeout(resolve,0));
   }
   await pages.flush();onProgress('正在生成译文文件…');
   await writeFile(folder,'译文.pdf',await pdf.save());
   await writeFile(folder,'译文.md',markdown.join('\n\n'));
-  await writeFile(folder,'译文.html',`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(snapshot.title)} · 译文</title><style>body{max-width:820px;margin:40px auto;padding:0 24px;color:#28232b;font:16px/1.9 system-ui,sans-serif}p{white-space:pre-wrap}h1,h2,h3{line-height:1.5}section{border-top:1px solid #efdce8;margin-top:40px;padding-top:16px}img{display:block;max-width:100%;height:auto;margin:20px auto}.math{display:inline-block;vertical-align:middle;height:1.4em;width:auto;margin:0 2px}.meta,summary{color:#807780}aside{background:#fff8fc;padding:16px}@media print{section{break-before:page}body{margin:0}}</style>${html.join('\n')}</html>`);
+  await writeFile(folder,'译文.html',`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(snapshot.title)} · 译文</title><style>body{max-width:820px;margin:40px auto;padding:0 24px;color:#28232b;font:16px/1.9 system-ui,sans-serif}p{white-space:pre-wrap}h1,h2,h3,h4{line-height:1.5}h2{margin:30px 0 12px}h3{margin:24px 0 10px;font-size:18px}h4{margin:20px 0 8px;font-size:16px}section{margin:0;padding:0;border:0}img{display:block;max-width:100%;height:auto;margin:20px auto}.math{display:inline-block;vertical-align:middle;height:1.4em;width:auto;margin:0 2px}.meta,summary{color:#807780}aside{background:#fff8fc;padding:16px}@media print{section+section{break-before:page}body{margin:0}}</style>${html.join('\n')}</html>`);
   const full=snapshot.notes.find(n=>n.kind==='document');
   const notes=[`# ${snapshot.title} · 笔记\n`,full?.markdown||'（暂无全文笔记）','\n## 页内光点笔记'];
   for(const note of snapshot.notes.filter(n=>n.kind!=='document').sort((a,b)=>a.page-b.page || a.y-b.y))notes.push(`### 第 ${note.page} 页 · ${{red:'红色',yellow:'黄色',green:'绿色'}[note.color]}\n\n位置：横向 ${(note.x*100).toFixed(1)}%，纵向 ${(note.y*100).toFixed(1)}%\n\n${note.markdown||'（空白笔记）'}`);
